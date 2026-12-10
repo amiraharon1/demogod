@@ -57,6 +57,7 @@ const ICON = {
   share: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/></svg>',
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9C97D6" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  send: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>',
   plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2C14E" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#F2C14E" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
 };
@@ -524,13 +525,17 @@ function renderDemo(d) {
   }).join('');
   const extra = [];
   if ((d.writers || []).length) extra.push('<div class="sub">כותבים: ' + esc(d.writers.join(', ')) + '</div>');
-  if ((d.potentialArtists || []).length) extra.push('<div class="sub">יכולה להתאים ל: ' + esc(d.potentialArtists.join(', ')) + '</div>');
   return '<div class="top" style="padding-bottom:0"><div class="bar"><button class="back" id="backBtn">' + ICON.back + 'סקיצות</button><button class="addbtn" id="editDemo">עריכה</button></div></div>' +
     '<div class="head"><h1>' + esc(displayTitle(d)) + '</h1><div class="tags">' + tags.join('') + '</div>' + extra.join('') + '</div>' +
     '<div class="sec"><h2>גרסאות</h2><button class="addbtn" id="addVersion">+ גרסה</button></div>' +
     '<div class="box">' + (versions || '<div class="empty" id="noVersions">אין גרסאות.</div>') + '<div id="uploads"></div></div>' +
     '<div class="sec"><h2>שליחות</h2><button class="addbtn" id="newSend">+ שליחה חדשה</button></div>' +
     '<div class="sends">' + (sends || '<div class="empty" style="padding:20px">עוד לא נשלחה לאף אמן.</div>') + '</div>' +
+    '<div class="sec"><h2>יכולה להתאים ל</h2><button class="addbtn" id="addSuit">+ הוספה</button></div>' +
+    ((d.potentialArtists || []).length
+      ? '<div class="suitlist">' + d.potentialArtists.map((a, i) => '<span class="suit"><button class="suitname" data-suit="' + i + '" dir="auto">' + ICON.send + esc(a) + '</button><button class="suitx" data-unsuit="' + i + '" aria-label="הסר ' + esc(a) + '">×</button></span>').join('') + '</div>' +
+        '<p class="suitnote">לחיצה על שם פותחת שליחה חדשה עם האמן הזה.</p>'
+      : '<div class="empty" style="padding:14px 20px">אמנים שהסקיצה יכולה להתאים להם, ועוד לא נשלחה אליהם.</div>') +
     (d.lyrics ? '<div class="sec"></div><details class="box"><summary>מילים</summary><p>' + esc(d.lyrics) + '</p></details>' : '') +
     (d.notes ? '<div class="sec" style="padding-top:8px"></div><details class="box"><summary>הערות</summary><p>' + esc(d.notes) + '</p></details>' : '') +
     '<div class="syncline" id="syncline"></div>';
@@ -590,6 +595,12 @@ document.addEventListener('click', (e) => {
   if (t.id === 'newDemo' || t.id === 'newDemo2') { openDemoEditor(null); return; }
   if (t.id === 'editDemo') { openDemoEditor(route()); return; }
   if (t.id === 'addVersion') { openAddVersion(route()); return; }
+  if (t.id === 'addSuit') { openAddSuit(route()); return; }
+  if (t.dataset.suit !== undefined || t.dataset.unsuit !== undefined) {
+    const d = lib.drafts.find((x) => x.id.toUpperCase() === route()); if (!d) return;
+    if (t.dataset.suit !== undefined) { openNewSend(route(), d.potentialArtists[+t.dataset.suit] || ''); return; }
+    d.potentialArtists = d.potentialArtists.filter((_, i) => i !== +t.dataset.unsuit); touch(d); return;
+  }
   if (t.dataset.filter) { filter = t.dataset.filter; render(); return; }
   if (t.dataset.open) { location.hash = 'd-' + t.dataset.open; return; }
   if (t.dataset.play) { playVersion(t.dataset.play, t.dataset.v); return; }
@@ -608,8 +619,11 @@ setInterval(() => { if (document.visibilityState === 'visible' && auth.refresh &
 // ---------- sheets ----------
 function openSheet(html, bind) {
   const host = $('sheetHost');
-  host.innerHTML = '<div class="scrim" id="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' + html + '</div></div>';
+  host.innerHTML = '<div class="scrim" id="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="sheettop"><div class="grab"></div>' +
+    '<button type="button" class="sheetx" id="sheetX" aria-label="סגור">×</button></div>' + html + '</div></div>';
   $('scrim').addEventListener('click', (e) => { if (e.target.id === 'scrim') closeSheet(); });
+  // Every sheet closes with ×, even when it's tall enough to cover the whole screen.
+  $('sheetX').addEventListener('click', () => { const a = document.activeElement; if (a && a.blur) a.blur(); setTimeout(closeSheet, 0); });
   bind(host);
 }
 function closeSheet() { $('sheetHost').innerHTML = ''; }
@@ -660,7 +674,7 @@ function openSendSheet(draftId, sendId) {
   draw();
 }
 
-function openNewSend(draftId) {
+function openNewSend(draftId, prefill = '') {
   const d = lib.drafts.find((x) => x.id.toUpperCase() === draftId);
   if (!d) return;
   const versions = versionsSorted(d);
@@ -669,7 +683,7 @@ function openNewSend(draftId) {
   const artists = knownArtists();
   openSheet(
     '<h3>שליחה חדשה</h3><p class="note">' + esc(displayTitle(d)) + '</p>' +
-    '<label class="field"><span>אמן</span><input type="text" id="artist" autocomplete="off" placeholder="שם האמן"></label>' +
+    '<label class="field"><span>אמן</span><input type="text" id="artist" autocomplete="off" placeholder="שם האמן" value="' + esc(prefill) + '"></label>' +
     '<div class="suggest" id="sugg"></div><div class="warn hidden" id="already"></div>' +
     (versions.length ? '<label class="field"><span>גרסה</span><select id="ver">' + versions.map((v, i) => '<option value="' + esc(v.id) + '"' + (i === 0 ? ' selected' : '') + '>' + esc(v.label || 'גרסה') + '</option>').join('') + '</select></label>' : '') +
     '<label class="field"><span>נשלחה ב</span><input type="date" id="sentOn" value="' + toDateInput() + '"></label>' +
@@ -710,8 +724,49 @@ function openNewSend(draftId) {
         if (ver) send.versionID = ver.value;
         if (fu.checked && fuDate.value) send.followUpDate = fromDateInput(fuDate.value);
         d.sends = [...(d.sends || []), send];
+        // Sent now, so no longer just a possibility (same as the Mac).
+        if ((d.potentialArtists || []).some((a) => sameName(a, send.artist))) d.potentialArtists = d.potentialArtists.filter((a) => !sameName(a, send.artist));
         touch(d); closeSheet(); toast('השליחה נרשמה');
       };
+      if (!prefill) setTimeout(() => input.focus(), 250);
+    });
+}
+
+// ---- could suit ----
+function openAddSuit(draftId) {
+  const d = lib.drafts.find((x) => x.id.toUpperCase() === draftId); if (!d) return;
+  const taken = (name) => (d.potentialArtists || []).some((a) => sameName(a, name)) || (d.sends || []).some((s) => sameName(s.artist, name));
+  openSheet(
+    '<h3>יכולה להתאים ל</h3><p class="note">' + esc(displayTitle(d)) + '</p>' +
+    '<label class="field"><span>אמן</span><input type="text" id="suitIn" autocomplete="off" placeholder="שם האמן"></label>' +
+    '<div class="suggest" id="suitSugg"></div><div class="warn hidden" id="suitWarn"></div>' +
+    '<button class="btn primary" id="suitSave">הוסף</button>',
+    (host) => {
+      const input = host.querySelector('#suitIn');
+      const sugg = host.querySelector('#suitSugg');
+      const warn = host.querySelector('#suitWarn');
+      const pool = knownArtists().filter((a) => !taken(a));
+      const add = (name) => {
+        name = name.trim();
+        if (!name) { input.focus(); return; }
+        if ((d.sends || []).some((s) => sameName(s.artist, name))) { warn.textContent = 'כבר נשלחה ל-' + name + '.'; warn.classList.remove('hidden'); return; }
+        if (!taken(name)) {
+          const existing = knownArtists().find((a) => sameName(a, name));
+          d.potentialArtists = [...(d.potentialArtists || []), existing || name];
+          touch(d);
+        }
+        closeSheet();
+      };
+      const show = () => {
+        const q = input.value.trim().toLowerCase();
+        const list = pool.filter((a) => !q || a.toLowerCase().includes(q)).slice(0, 8);
+        sugg.innerHTML = list.map((a) => '<button type="button" data-a="' + esc(a) + '">' + esc(a) + '</button>').join('');
+        sugg.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => add(b.dataset.a));
+        warn.classList.add('hidden');
+      };
+      input.oninput = show; show();
+      input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); add(input.value); } };
+      host.querySelector('#suitSave').onclick = () => add(input.value);
       setTimeout(() => input.focus(), 250);
     });
 }
@@ -727,14 +782,17 @@ async function ensureFolder(path) {
 }
 const fmtBytes = (n) => {
   n = Number(n) || 0;
-  if (n >= 1e12) return (n / 1e12).toFixed(1) + ' TB';
-  if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
-  if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
-  return Math.max(1, Math.round(n / 1e3)) + ' KB';
+  // Dropbox counts in 1024s (2 TB = 2,199,023,255,552 bytes), so do the same.
+  const K = 1024, M = K * K, G = M * K, T = G * K;
+  const one = (x) => { const r = Math.round(x * 10) / 10; return (r % 1 === 0 ? r.toFixed(0) : r.toFixed(1)); };
+  if (n >= T) return one(n / T) + ' TB';
+  if (n >= G) return one(n / G) + ' GB';
+  if (n >= M) return Math.round(n / M) + ' MB';
+  return Math.max(1, Math.round(n / K)) + ' KB';
 };
 function spaceLine() {
   if (!space) return '';
-  return '<bdi dir="ltr">Demo God: ' + fmtBytes(folderBytes || 0) + '</bdi> · <bdi>נשאר ב-Dropbox:</bdi> <bdi dir="ltr">' + fmtBytes(space.free) + '</bdi>';
+  return '<bdi dir="ltr">Demo God: ' + fmtBytes(folderBytes || 0) + '</bdi> · <bdi>נשאר ב-Dropbox:</bdi> <bdi dir="ltr">' + fmtBytes(space.free) + '</bdi> מתוך <bdi dir="ltr">' + fmtBytes(space.allocated) + '</bdi>';
 }
 async function refreshSpace() {
   spaceCheckedAt = Date.now();

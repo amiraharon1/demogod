@@ -83,8 +83,10 @@ details.box{padding:0 14px}
 details.box summary{padding:13px 0;font-weight:700;cursor:pointer}
 details.box p{white-space:pre-wrap;margin:0 0 14px;color:#DCD9FA}
 .scrim{position:fixed;inset:0;z-index:20;background:rgba(5,4,20,.6);display:flex;align-items:flex-end}
-.sheet{width:100%;max-height:92vh;overflow-y:auto;background:var(--card);border-radius:22px 22px 0 0;padding:10px 16px calc(24px + env(safe-area-inset-bottom))}
+.sheet{width:100%;max-height:calc(100vh - env(safe-area-inset-top) - 24px);overflow-y:auto;background:var(--card);border-radius:22px 22px 0 0;padding:10px 16px calc(24px + env(safe-area-inset-bottom))}
 .grab{width:40px;height:5px;border-radius:3px;background:#4B46B8;margin:0 auto 12px}
+.sheettop{position:sticky;top:-10px;z-index:2;margin:-10px -16px 0;padding:10px 16px 0;background:var(--card)}
+.sheetx{position:absolute;top:8px;left:12px;width:34px;height:34px;border-radius:17px;border:0;background:var(--field);color:var(--ink);font-size:22px;line-height:1}
 .sheet h3{margin:0 4px 4px;font-size:21px}
 .sheet .note{margin:0 4px 14px;font-size:13px;color:var(--dim)}
 .statuses{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:14px}
@@ -116,6 +118,12 @@ textarea{width:100%;min-height:80px;border-radius:12px;border:0;background:var(-
 .bar-track{height:4px;border-radius:2px;background:var(--field);margin-top:6px;overflow:hidden}
 .bar-fill{height:100%;background:var(--gold);transition:width .2s}
 .vrow .info[data-ver]{cursor:pointer}
+.suitlist{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px}
+.suit{display:inline-flex;align-items:center;border-radius:18px;background:var(--field);overflow:hidden}
+.suitname{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 4px 0 12px;border:0;background:transparent;font-size:15px;color:var(--ink)}
+.suitname svg{color:var(--gold);flex:none}
+.suitx{height:36px;width:32px;border:0;background:transparent;color:var(--dim);font-size:18px}
+.suitnote{margin:8px 20px 0;font-size:12px;color:var(--dim)}
 .syncline div+div{margin-top:4px}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:30;background:#F3F1FF;color:var(--bg);border-radius:14px;padding:12px 16px;font-size:15px;font-weight:500;box-shadow:0 8px 30px rgba(0,0,0,.4);text-align:center}
 .login{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center}
@@ -143,6 +151,6 @@ textarea{width:100%;min-height:80px;border-radius:12px;border:0;background:var(-
 <audio id="audio" preload="none" playsinline></audio>
 <div id="sheetHost"></div>
 <div id="toast" class="toast hidden" role="status"></div>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

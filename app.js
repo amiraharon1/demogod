@@ -4,9 +4,13 @@
  * Unknown fields are kept as they are, so the Mac's data survives round trips. */
 'use strict';
 {
+const APP_VERSION = 'Demo God 1.2.0';
 const CONFIG = {
   appKey: 'bkn4oazyyjsfvdz',
   libraryPath: '/library.json',
+  // iCloud link of the shared "Demo God" shortcut (share from WhatsApp straight to Dropbox).
+  // Empty until Amir builds and shares it.
+  shortcutURL: '',
 };
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 
@@ -19,9 +23,9 @@ const ls = {
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 const nowISO = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-const newID = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+const newID = () => ((crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
   const r = (Math.random() * 16) | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16);
-})).toUpperCase();
+})).toUpperCase());
 const ms = (iso) => (iso ? Date.parse(iso) : 0);
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
 const today = () => startOfDay(Date.now());
@@ -53,6 +57,7 @@ const ICON = {
   share: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/></svg>',
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9C97D6" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2C14E" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#F2C14E" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
 };
 
@@ -120,26 +125,35 @@ let auth = (() => { try { return JSON.parse(ls.get('dg_auth') || 'null') || {}; 
 class AuthError extends Error {}
 
 function b64url(bytes) { let s = ''; bytes.forEach((b) => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-async function startLogin(manual) {
-  const a = new Uint8Array(48); crypto.getRandomValues(a);
-  const verifier = b64url(a); ls.set('dg_verifier', verifier);
+// The login link is prepared ahead of time: iOS (above all from the home-screen icon)
+// only follows a link straight from a tap, not after waiting for something.
+let loginLink = null;
+async function prepareLogin() {
+  if (loginLink) return loginLink;
+  // Keep the same verifier until a login succeeds: coming back from Dropbox reloads the app.
+  let verifier = ls.get('dg_verifier');
+  if (!verifier) {
+    const a = new Uint8Array(48); crypto.getRandomValues(a);
+    verifier = b64url(a); ls.set('dg_verifier', verifier);
+  }
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-  const p = new URLSearchParams({ client_id: CONFIG.appKey, response_type: 'code', code_challenge: b64url(new Uint8Array(digest)), code_challenge_method: 'S256', token_access_type: 'offline' });
-  if (!manual) p.set('redirect_uri', REDIRECT);
-  const url = 'https://www.dropbox.com/oauth2/authorize?' + p.toString();
-  if (manual) { window.open(url, '_blank'); renderLogin(true); } else { location.href = url; }
+  const p = new URLSearchParams({ client_id: CONFIG.appKey, response_type: 'code', code_challenge: b64url(new Uint8Array(digest)), code_challenge_method: 'S256', token_access_type: 'offline', redirect_uri: REDIRECT });
+  loginLink = 'https://www.dropbox.com/oauth2/authorize?' + p.toString();
+  return loginLink;
 }
 function saveTokens(j) {
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
   auth.access = j.access_token; auth.exp = Date.now() + ((j.expires_in || 14400) - 120) * 1000;
   if (j.refresh_token) auth.refresh = j.refresh_token;
   ls.set('dg_auth', JSON.stringify(auth));
 }
-async function exchangeCode(code, manual) {
-  const body = new URLSearchParams({ code: code.trim(), grant_type: 'authorization_code', client_id: CONFIG.appKey, code_verifier: ls.get('dg_verifier') || '' });
-  if (!manual) body.set('redirect_uri', REDIRECT);
+async function exchangeCode(code) {
+  const body = new URLSearchParams({ code: code.trim(), grant_type: 'authorization_code', client_id: CONFIG.appKey, code_verifier: ls.get('dg_verifier') || '', redirect_uri: REDIRECT });
   const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body });
   if (!r.ok) throw new Error('login ' + r.status + ' ' + (await r.text().catch(() => '')));
   saveTokens(await r.json());
+  ls.del('dg_verifier');
+  loginLink = null;
 }
 async function token() {
   if (auth.access && Date.now() < auth.exp) return auth.access;
@@ -193,11 +207,20 @@ let dirty = false;         // local edits not uploaded yet
 let syncing = false;
 let lastSynced = 0;
 let syncError = null;
+let settingsDirty = false; // name / follow-up days / weekend changed here, not uploaded yet
+let outOfSpace = false;
+let space = null;          // { used, allocated, free, low }
+let folderBytes = null;
+let spaceCheckedAt = 0;
+let inboxChecked = false;
+const SETTINGS_KEYS = ['ownerName', 'followUpBusinessDays', 'weekendDays'];
+const isSpaceError = (e) => !!(e && e.body && String(e.body).includes('insufficient_space'));
+const SPACE_MSG = 'נגמר המקום ב-Dropbox. פנה מקום ונסה שוב';
 
 function loadCache() {
-  try { const c = JSON.parse(ls.get('dg_cache') || 'null'); if (c && c.lib) { lib = c.lib; rev = c.rev; dirty = !!c.dirty; lastSynced = c.at || 0; } } catch {}
+  try { const c = JSON.parse(ls.get('dg_cache') || 'null'); if (c && c.lib) { lib = c.lib; rev = c.rev; dirty = !!c.dirty; settingsDirty = !!c.settingsDirty; lastSynced = c.at || 0; } } catch {}
 }
-function saveCache() { ls.set('dg_cache', JSON.stringify({ lib, rev, dirty, at: lastSynced })); }
+function saveCache() { ls.set('dg_cache', JSON.stringify({ lib, rev, dirty, settingsDirty, at: lastSynced })); }
 
 function mergeTombstones(a = {}, b = {}) {
   const out = { ...a };
@@ -218,32 +241,51 @@ function mergeLibraries(local, remote) {
     drafts.push(l && changedAt(l) > changedAt(r) ? l : r);
   }
   const kept = drafts.filter((d) => !(tomb[d.id] && ms(tomb[d.id]) >= changedAt(d)));
-  return { ...remote, drafts: kept, deleted: tomb };
+  const out = { ...remote, drafts: kept, deleted: tomb };
+  if (settingsDirty) for (const k of SETTINGS_KEYS) { if (local[k] === undefined || local[k] === '') delete out[k]; else out[k] = local[k]; }
+  return out;
 }
 
 async function sync({ quiet = false } = {}) {
   if (syncing) { sync.again = true; return; }
   syncing = true; syncError = null; renderSyncLine();
   try {
+    if (!inboxChecked) { await ensureFolder('/Inbox'); inboxChecked = true; }
     for (let attempt = 0; attempt < 4; attempt++) {
-      const remote = await downloadLibrary();
-      if (!remote) { syncError = 'nolib'; break; }
+      let remote = await downloadLibrary();
+      if (!remote) {
+        // No library yet (no Mac): start one, in the same format the Mac writes.
+        const fresh = lib || emptyLibrary();
+        try { rev = await uploadLibrary(fresh, null); lib = fresh; dirty = false; settingsDirty = false; break; } catch (e) {
+          if (e.status === 409 && attempt < 3) continue; // made meanwhile: download it
+          throw e;
+        }
+      }
       const merged = dirty ? mergeLibraries(lib, remote.lib) : mergeLibraries(null, remote.lib);
       if (!dirty) { lib = merged; rev = remote.rev; break; }
       try {
         rev = await uploadLibrary(merged, remote.rev);
-        lib = merged; dirty = false; break;
+        lib = merged; dirty = false; settingsDirty = false; break;
       } catch (e) {
         if (e.status === 409 && attempt < 3) continue; // changed meanwhile: merge again
         throw e;
       }
     }
+    outOfSpace = false;
     lastSynced = Date.now();
     saveCache();
+    if (Date.now() - spaceCheckedAt > 5 * 60000) refreshSpace();
+    retryUploads();
   } catch (e) {
     if (e instanceof AuthError) { render(); return; }
-    syncError = navigator.onLine === false ? 'offline' : 'error';
-    if (!quiet) toast(syncError === 'offline' ? 'אין חיבור. השינויים יישמרו כשתחזור לרשת.' : 'הסנכרון עם Dropbox נכשל. ננסה שוב בעוד רגע.');
+    if (isSpaceError(e)) {
+      outOfSpace = true; syncError = 'space';
+      if (!quiet) toast(SPACE_MSG, 4000);
+      refreshSpace();
+    } else {
+      syncError = navigator.onLine === false ? 'offline' : 'error';
+      if (!quiet) toast(syncError === 'offline' ? 'אין חיבור. השינויים יישמרו כשתחזור לרשת.' : 'הסנכרון עם Dropbox נכשל. ננסה שוב בעוד רגע.');
+    }
     console.log('sync failed', e, e.body);
   } finally {
     syncing = false;
@@ -253,10 +295,11 @@ async function sync({ quiet = false } = {}) {
 }
 let saveTimer = null;
 function touch(draft) {
-  draft.updatedAt = nowISO();
+  if (draft) draft.updatedAt = nowISO();
   dirty = true; saveCache(); render();
   clearTimeout(saveTimer); saveTimer = setTimeout(() => sync(), 700);
 }
+function touchSettings() { settingsDirty = true; touch(null); }
 
 // ---------- audio ----------
 const audio = $('audio');
@@ -444,10 +487,12 @@ function renderList() {
       '</button></div>';
   }).join('');
   return '<div class="top"><div class="bar"><div class="brand"><img src="icons/icon-180.png" alt=""><h1 dir="ltr">Demo God</h1></div>' +
-    '<button class="iconbtn" id="menuBtn" aria-label="תפריט">' + ICON.more + '</button></div>' +
+    '<div style="display:flex;gap:6px"><button class="iconbtn" id="newDemo" aria-label="סקיצה חדשה">' + ICON.plus + '</button>' +
+    '<button class="iconbtn" id="menuBtn" aria-label="הגדרות">' + ICON.more + '</button></div></div>' +
     '<label class="search">' + ICON.search + '<input id="q" type="search" placeholder="חיפוש סקיצה, אמן, כותב…" value="' + esc(query) + '" autocomplete="off"></label>' +
     '<div class="chips">' + chip('all', 'כל הסקיצות') + chip('avail', 'זמינות') + chip('hold', 'שמורות') + chip('fu', 'למעקב', 'fu') + chip('taken', 'נלקחו') + chip('arch', 'בארכיון') + '</div></div>' +
-    '<div class="list">' + (rows || '<div class="empty">' + (query ? 'לא נמצאו סקיצות.' : 'אין כאן סקיצות.') + '</div>') + '</div>' +
+    '<div class="list">' + (rows || (query ? '<div class="empty">לא נמצאו סקיצות.</div>' : lib.drafts.length ? '<div class="empty">אין כאן סקיצות.</div>'
+      : '<div class="empty">עוד אין סקיצות.<br><button class="btn primary" id="newDemo2" style="margin-top:14px">+ סקיצה חדשה</button></div>')) + '</div>' +
     '<div class="syncline" id="syncline"></div>';
 }
 
@@ -463,7 +508,7 @@ function renderDemo(d) {
     const sentTo = (d.sends || []).filter((s) => s.versionID === v.id).map((s) => s.artist);
     const on = isPlaying(d.id, v.id);
     return '<div class="vrow"><button class="play' + (on ? ' on' : '') + '" style="color:' + (on ? '#14123A' : '#F3F1FF') + '" data-play="' + esc(d.id) + '" data-v="' + esc(v.id) + '" aria-label="נגן ' + esc(v.label) + '">' + (on ? ICON.pause : ICON.play) + '</button>' +
-      '<div class="info"><div class="vl">' + esc(v.label || 'גרסה') + '</div><div class="vs">' + esc(fmtDate(v.dateAdded) + (sentTo.length ? ' · נשלחה ל-' + sentTo.join(', ') : '')) + '</div></div>' +
+      '<div class="info" data-ver="' + esc(v.id) + '" role="button"><div class="vl">' + esc(v.label || 'גרסה') + '</div><div class="vs">' + esc(fmtDate(v.dateAdded) + (sentTo.length ? ' · נשלחה ל-' + sentTo.join(', ') : '')) + '</div></div>' +
       '<button class="share" data-share="' + esc(v.id) + '" data-d="' + esc(d.id) + '" aria-label="שתף ' + esc(v.label) + '" style="color:#F2C14E">' + ICON.share + '</button></div>';
   }).join('');
   const sends = [...(d.sends || [])].sort((x, y) => ms(y.date) - ms(x.date)).map((s) => {
@@ -480,10 +525,10 @@ function renderDemo(d) {
   const extra = [];
   if ((d.writers || []).length) extra.push('<div class="sub">כותבים: ' + esc(d.writers.join(', ')) + '</div>');
   if ((d.potentialArtists || []).length) extra.push('<div class="sub">יכולה להתאים ל: ' + esc(d.potentialArtists.join(', ')) + '</div>');
-  return '<div class="top" style="padding-bottom:0"><div class="bar"><button class="back" id="backBtn">' + ICON.back + 'סקיצות</button></div></div>' +
+  return '<div class="top" style="padding-bottom:0"><div class="bar"><button class="back" id="backBtn">' + ICON.back + 'סקיצות</button><button class="addbtn" id="editDemo">עריכה</button></div></div>' +
     '<div class="head"><h1>' + esc(displayTitle(d)) + '</h1><div class="tags">' + tags.join('') + '</div>' + extra.join('') + '</div>' +
-    '<div class="sec"><h2>גרסאות</h2><span class="vs">' + (d.versions || []).length + '</span></div>' +
-    '<div class="box">' + (versions || '<div class="empty">אין גרסאות.</div>') + '</div>' +
+    '<div class="sec"><h2>גרסאות</h2><button class="addbtn" id="addVersion">+ גרסה</button></div>' +
+    '<div class="box">' + (versions || '<div class="empty" id="noVersions">אין גרסאות.</div>') + '<div id="uploads"></div></div>' +
     '<div class="sec"><h2>שליחות</h2><button class="addbtn" id="newSend">+ שליחה חדשה</button></div>' +
     '<div class="sends">' + (sends || '<div class="empty" style="padding:20px">עוד לא נשלחה לאף אמן.</div>') + '</div>' +
     (d.lyrics ? '<div class="sec"></div><details class="box"><summary>מילים</summary><p>' + esc(d.lyrics) + '</p></details>' : '') +
@@ -491,36 +536,36 @@ function renderDemo(d) {
     '<div class="syncline" id="syncline"></div>';
 }
 
-function renderLogin(manual) {
+function renderLogin() {
+  // Dropbox opens in the same window and comes back to the app by itself.
   $('app').innerHTML = '<div class="login"><img src="icons/icon-512.png" alt=""><h1 dir="ltr">Demo God</h1>' +
-    '<p>הסקיצות שלך מהמק, באייפון. מתחברים פעם אחת ל-Dropbox.</p>' +
-    '<button class="btn primary" id="loginBtn">התחבר ל-Dropbox</button>' +
-    (manual ? '<p style="margin-top:8px">אשר ב-Dropbox, העתק את הקוד שמופיע שם והדבק כאן:</p><div class="field" style="width:100%;max-width:320px"><input id="codeIn" type="text" placeholder="הקוד מ-Dropbox" autocomplete="off" style="text-align:center"></div><button class="btn plain" id="codeBtn" style="margin-top:0">המשך</button>'
-      : '<button class="link" id="manualBtn">ההתחברות לא חוזרת לאפליקציה? התחברות עם קוד</button>') +
+    '<p>מעקב אחרי סקיצות ושליחות לאמנים. הכול נשמר ב-Dropbox שלך: מתחברים פעם אחת.</p>' +
+    '<a class="btn primary" id="loginBtn" style="text-decoration:none" href="#">התחבר ל-Dropbox</a>' +
+    '<p style="font-size:11px;color:var(--faint)">' + APP_VERSION + '</p>' +
     '</div>';
-  $('loginBtn').onclick = () => startLogin(false);
-  if ($('manualBtn')) $('manualBtn').onclick = () => startLogin(true);
-  if ($('codeBtn')) $('codeBtn').onclick = async () => {
-    try { await exchangeCode($('codeIn').value, true); history.replaceState(null, '', REDIRECT); boot(); } catch (e) { toast('הקוד לא התקבל. נסה שוב.'); console.log(e); }
-  };
+  prepareLogin().then((link) => { if ($('loginBtn')) $('loginBtn').href = link; });
+  $('loginBtn').onclick = (e) => { if ($('loginBtn').getAttribute('href') === '#') { e.preventDefault(); toast('רגע, מכין את ההתחברות…'); } };
 }
 
 function renderSyncLine() {
   const el = $('syncline'); if (!el) return;
   if (syncing) { el.innerHTML = '<span style="display:inline-flex;gap:8px;align-items:center"><span class="spin"></span>מסנכרן…</span>'; return; }
-  if (syncError === 'nolib') { el.textContent = 'עוד אין ספרייה ב-Dropbox. ב-Demo God במק: הגדרות › אייפון (Dropbox).'; return; }
-  if (dirty) { el.textContent = 'יש שינויים שעוד לא נשמרו ב-Dropbox'; return; }
-  el.textContent = lastSynced ? 'מסונכרן · ' + new Date(lastSynced).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '';
+  const lines = [];
+  if (outOfSpace) lines.push('<div style="color:#FF8A80">' + SPACE_MSG + '</div>');
+  else if (space && space.low) lines.push('<div style="color:#F2C14E">נשאר מעט מקום ב-Dropbox (<bdi dir="ltr">' + fmtBytes(space.free) + '</bdi>)</div>');
+  if (dirty) lines.push('<div>יש שינויים שעוד לא נשמרו ב-Dropbox</div>');
+  else if (lastSynced) lines.push('<div>מסונכרן · ' + new Date(lastSynced).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) + '</div>');
+  if (space) lines.push('<div>' + spaceLine() + '</div>');
+  el.innerHTML = lines.join('');
 }
 
 function route() { const m = location.hash.match(/^#d-([0-9A-Fa-f-]+)$/); return m ? m[1].toUpperCase() : null; }
 
 function render() {
-  if (!auth.refresh) { renderLogin(false); return; }
+  if (!auth.refresh) { renderLogin(); return; }
   if (!lib) {
     $('app').innerHTML = '<div class="login"><img src="icons/icon-512.png" alt=""><div class="spin"></div><p id="syncline"></p></div>';
     renderSyncLine();
-    if (syncError === 'nolib') $('syncline').textContent = 'עוד אין ספרייה ב-Dropbox. ב-Demo God במק: הגדרות › אייפון (Dropbox).';
     return;
   }
   const scrollY = window.scrollY;
@@ -529,7 +574,7 @@ function render() {
   const focusQ = document.activeElement && document.activeElement.id === 'q';
   $('app').innerHTML = d ? renderDemo(d) : renderList();
   renderSyncLine();
-  if (d) for (const v of d.versions || []) renderShareButton(v.id);
+  if (d) { for (const v of d.versions || []) renderShareButton(v.id); renderUploads(d.id); }
   window.scrollTo(0, render.lastView === (d ? d.id : 'list') ? scrollY : 0);
   render.lastView = d ? d.id : 'list';
   if (focusQ && $('q')) { const q = $('q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
@@ -537,7 +582,14 @@ function render() {
 
 // ---------- events ----------
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#sheetHost')) return; // sheets bind their own buttons
+  const ver = e.target.closest('[data-ver]');
+  if (ver) { openVersionSheet(route(), ver.dataset.ver); return; }
   const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.retry) { const d = lib.drafts.find((x) => x.id.toUpperCase() === route()); const u = d && (uploads.get(d.id) || []).find((x) => x.id === t.dataset.retry); if (u) runUpload(d.id, u); return; }
+  if (t.id === 'newDemo' || t.id === 'newDemo2') { openDemoEditor(null); return; }
+  if (t.id === 'editDemo') { openDemoEditor(route()); return; }
+  if (t.id === 'addVersion') { openAddVersion(route()); return; }
   if (t.dataset.filter) { filter = t.dataset.filter; render(); return; }
   if (t.dataset.open) { location.hash = 'd-' + t.dataset.open; return; }
   if (t.dataset.play) { playVersion(t.dataset.play, t.dataset.v); return; }
@@ -664,18 +716,373 @@ function openNewSend(draftId) {
     });
 }
 
-function openMenu() {
+// ---------- standalone (no Mac needed) ----------
+function emptyLibrary() {
+  return { drafts: [], followUpBusinessDays: 2, weekendDays: [6, 7], copyToLibrary: true, deleted: {} };
+}
+async function ensureFolder(path) {
+  try { await rpc('files/create_folder_v2', { path, autorename: false }); } catch (e) {
+    if (e.status !== 409) throw e; // 409: already there
+  }
+}
+const fmtBytes = (n) => {
+  n = Number(n) || 0;
+  if (n >= 1e12) return (n / 1e12).toFixed(1) + ' TB';
+  if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
+  if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
+  return Math.max(1, Math.round(n / 1e3)) + ' KB';
+};
+function spaceLine() {
+  if (!space) return '';
+  return '<bdi dir="ltr">Demo God: ' + fmtBytes(folderBytes || 0) + '</bdi> · <bdi>נשאר ב-Dropbox:</bdi> <bdi dir="ltr">' + fmtBytes(space.free) + '</bdi>';
+}
+async function refreshSpace() {
+  spaceCheckedAt = Date.now();
+  try {
+    const u = await rpc('users/get_space_usage', null);
+    const a = u.allocation || {};
+    let allocated = 0, used = u.used || 0;
+    if (a['.tag'] === 'individual') allocated = a.allocated || 0;
+    else if (a['.tag'] === 'team') { allocated = a.user_within_team_space_allocated || a.allocated || 0; if (!a.user_within_team_space_allocated && a.used) used = a.used; }
+    const free = Math.max(0, allocated - used);
+    space = { used, allocated, free, low: allocated > 0 && free / allocated < 0.05 };
+    if (free > 0 && outOfSpace && syncError !== 'space') outOfSpace = false;
+    let total = 0;
+    let page = await rpc('files/list_folder', { path: '', recursive: true, limit: 2000 });
+    for (;;) {
+      for (const m of page.entries) if (m['.tag'] === 'file') total += m.size || 0;
+      if (!page.has_more) break;
+      page = await rpc('files/list_folder/continue', { cursor: page.cursor });
+    }
+    folderBytes = total;
+  } catch (e) { console.log('space', e, e.body); }
+  renderSyncLine();
+  if ($('setSpace')) $('setSpace').innerHTML = spaceLine() || '—';
+}
+
+// Upload with progress (fetch can't report it). Big files go in pieces.
+function xhrPost(url, headers, body, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', url);
+    for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
+    if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded); };
+    x.onload = () => {
+      if (x.status === 401) { signOut(); reject(new AuthError('401')); return; }
+      if (x.status >= 200 && x.status < 300) { resolve(x.responseText); return; }
+      const e = new Error('dropbox ' + x.status); e.status = x.status; e.body = x.responseText; reject(e);
+    };
+    x.onerror = () => reject(new Error('network'));
+    x.send(body);
+  });
+}
+const CHUNK = 8 * 1024 * 1024;
+async function uploadAudio(file, path, onPct) {
+  const tell = (done) => onPct && onPct(Math.min(100, Math.round(done / Math.max(1, file.size) * 100)));
+  const commit = { path, mode: 'add', autorename: true, mute: true };
+  const h = async (arg) => ({ Authorization: 'Bearer ' + await token(), 'Dropbox-API-Arg': headerArg(arg), 'Content-Type': 'application/octet-stream' });
+  if (file.size <= 140 * 1024 * 1024) {
+    return JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload', await h(commit), file, tell));
+  }
+  const start = JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload_session/start', await h({ close: false }), file.slice(0, CHUNK), tell));
+  let offset = CHUNK;
+  while (file.size - offset > CHUNK) {
+    const at = offset;
+    await xhrPost('https://content.dropboxapi.com/2/files/upload_session/append_v2', await h({ cursor: { session_id: start.session_id, offset: at }, close: false }), file.slice(at, at + CHUNK), (n) => tell(at + n));
+    offset += CHUNK;
+  }
+  const at = offset;
+  return JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload_session/finish', await h({ cursor: { session_id: start.session_id, offset: at }, commit }), file.slice(at), (n) => tell(at + n)));
+}
+const safeName = (t) => String(t || '').replace(/[\/\\:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '') || 'ללא שם';
+const extOf = (name) => { const m = String(name).match(/\.([A-Za-z0-9]{1,5})$/); return m ? m[1].toLowerCase() : 'wav'; };
+const audioFolderFor = (d) => '/Audio/' + safeName(displayTitle(d));
+const relPath = (p) => String(p || '').replace(/^\/+/, '');
+const AUDIO_EXT = /\.(wav|mp3|aif|aiff|m4a|flac|ogg|aac|caf)$/i;
+
+// Uploads in progress / waiting for space: draftId -> [{ id, label, pct, file, error }]
+const uploads = new Map();
+function renderUploads(draftId) {
+  const host = $('uploads'); if (!host) return;
+  const list = uploads.get(draftId) || [];
+  if ($('noVersions')) $('noVersions').classList.toggle('hidden', list.length > 0);
+  host.innerHTML = list.map((u) => '<div class="vrow"><span class="play" style="opacity:.35"></span><div class="info"><div class="vl">' + esc(u.label) + '</div>' +
+    (u.error === 'space' ? '<div class="vs" style="color:#FF8A80">' + SPACE_MSG + '</div>' :
+      u.error ? '<div class="vs" style="color:#FF8A80">ההעלאה לא הצליחה</div>' :
+      '<div class="vs">מעלה ל-Dropbox… <bdi dir="ltr">' + u.pct + '%</bdi></div><div class="bar-track"><div class="bar-fill" style="width:' + u.pct + '%"></div></div>') +
+    '</div>' + (u.error ? '<button class="addbtn" data-retry="' + esc(u.id) + '">נסה שוב</button>' : '') + '</div>').join('');
+}
+function dropUpload(draftId, u) {
+  const list = (uploads.get(draftId) || []).filter((x) => x !== u);
+  if (list.length) uploads.set(draftId, list); else uploads.delete(draftId);
+}
+async function runUpload(draftId, u) {
+  const d = lib.drafts.find((x) => x.id === draftId); if (!d) { dropUpload(draftId, u); return; }
+  u.error = null; u.pct = 0; renderUploads(draftId);
+  try {
+    const meta = await uploadAudio(u.file, audioFolderFor(d) + '/' + safeName(u.label) + '.' + extOf(u.file.name), (p) => { u.pct = p; renderUploads(draftId); });
+    addVersionToDraft(d, u.label, meta.path_display);
+    fileCache.set(relPath(meta.path_display), u.file);
+    dropUpload(draftId, u);
+    toast('הגרסה נשמרה ב-Dropbox');
+  } catch (e) {
+    if (e instanceof AuthError) { render(); return; }
+    u.error = isSpaceError(e) ? 'space' : 'error';
+    if (u.error === 'space') { outOfSpace = true; toast(SPACE_MSG, 4000); refreshSpace(); }
+    else toast('ההעלאה לא הצליחה. נסה שוב.');
+    console.log('upload', e, e.body);
+  }
+  render();
+}
+function retryUploads() {
+  for (const [draftId, list] of uploads) for (const u of list) if (u.error) runUpload(draftId, u);
+}
+function addVersionToDraft(d, label, pathDisplay) {
+  const v = { id: newID(), label, dateAdded: nowISO(), notes: '', syncPath: relPath(pathDisplay) };
+  d.versions = [...(d.versions || []), v];
+  touch(d);
+  return v;
+}
+function nextVersionLabel(d) {
+  const n = (d.versions || []).length + 1;
+  return 'v' + n;
+}
+
+// ---- tag editor (genres / writers) ----
+function tagEditor(host, values, suggestions, placeholder) {
+  const state = [...values];
+  const draw = () => {
+    host.innerHTML = '<div class="tags tagedit">' + state.map((t, i) => '<span class="tag">' + esc(t) + ' <button type="button" data-x="' + i + '" aria-label="הסר">×</button></span>').join('') + '</div>' +
+      '<input type="text" class="taginput" placeholder="' + esc(placeholder) + '" autocomplete="off"><div class="suggest"></div>';
+    const input = host.querySelector('input');
+    const sugg = host.querySelector('.suggest');
+    const add = (v) => { v = v.trim(); if (v && !state.some((x) => sameName(x, v))) state.push(suggestions.find((x) => sameName(x, v)) || v); draw(); host.querySelector('input').focus(); };
+    host.querySelectorAll('[data-x]').forEach((b) => b.onclick = () => { state.splice(+b.dataset.x, 1); draw(); });
+    const show = () => {
+      const q = input.value.trim().toLowerCase();
+      const list = q ? suggestions.filter((x) => x.toLowerCase().includes(q) && !state.some((y) => sameName(x, y))).slice(0, 6) : [];
+      sugg.innerHTML = list.map((x) => '<button type="button" data-a="' + esc(x) + '">' + esc(x) + '</button>').join('');
+      sugg.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => add(b.dataset.a));
+    };
+    input.oninput = () => { if (/[,،\n]/.test(input.value)) { input.value.split(/[,،\n]/).forEach((p) => p.trim() && add(p)); return; } show(); };
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); add(input.value); } };
+    input.onblur = () => setTimeout(() => { if (input.isConnected && input.value.trim()) add(input.value); }, 150);
+  };
+  draw();
+  return { values: () => { const i = host.querySelector('input'); if (i && i.value.trim()) { const v = i.value.trim(); if (!state.some((x) => sameName(x, v))) state.push(v); } return [...state]; } };
+}
+function knownWriters() {
+  const all = new Map();
+  if (lib.ownerName) all.set(lib.ownerName.trim().toLowerCase(), lib.ownerName.trim());
+  for (const d of lib.drafts) for (const w of d.writers || []) if (w && !all.has(w.trim().toLowerCase())) all.set(w.trim().toLowerCase(), w.trim());
+  return [...all.values()].sort((a, b) => a.localeCompare(b, 'he'));
+}
+function knownGenres() {
+  const all = new Map();
+  for (const d of lib.drafts) for (const g of d.genres || []) if (g && !all.has(g.toLowerCase())) all.set(g.toLowerCase(), g);
+  return [...all.values()].sort((a, b) => a.localeCompare(b, 'he'));
+}
+const KEY_NOTES = ['C', 'C♯/D♭', 'D', 'D♯/E♭', 'E', 'F', 'F♯/G♭', 'G', 'G♯/A♭', 'A', 'A♯/B♭', 'B'];
+const ALL_KEYS = KEY_NOTES.flatMap((n) => [n + ' major', n + ' minor']);
+
+// ---- new / edit demo ----
+function openDemoEditor(draftId) {
+  const d = draftId ? lib.drafts.find((x) => x.id.toUpperCase() === draftId) : null;
+  const owner = (lib.ownerName || '').trim();
+  const writers = d ? (d.writers || []) : (owner ? [owner] : []);
+  const keyOpts = ['<option value="">—</option>'].concat(ALL_KEYS.map((k) => '<option value="' + esc(k) + '"' + (d && d.key === k ? ' selected' : '') + '>' + esc(k) + '</option>'));
+  if (d && d.key && !ALL_KEYS.includes(d.key)) keyOpts.push('<option selected value="' + esc(d.key) + '">' + esc(d.key) + '</option>');
   openSheet(
-    '<h3 dir="ltr" style="text-align:right">Demo God</h3><p class="note">' + (lastSynced ? 'סונכרן לאחרונה ב-' + new Date(lastSynced).toLocaleString('he-IL', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric' }) : 'עוד לא סונכרן') + '</p>' +
-    '<button class="btn primary" id="mSync">סנכרן עכשיו</button><button class="btn plain" id="mOut">התנתק מ-Dropbox</button>' +
-    '<p class="note" style="text-align:center;margin-top:18px">by STUDIO MIRI · © 2026 Amir Aharon</p>',
+    '<h3>' + (d ? 'עריכת סקיצה' : 'סקיצה חדשה') + '</h3>' +
+    '<label class="field"><span>שם</span><input type="text" id="eTitle" autocomplete="off" value="' + esc(d ? d.title : '') + '" placeholder="שם הסקיצה"></label>' +
+    '<label class="field"><span>BPM</span><input type="number" inputmode="numeric" id="eBpm" dir="ltr" min="40" max="250" value="' + esc(d && d.bpm ? d.bpm : '') + '"></label>' +
+    '<label class="field"><span>סולם</span><select id="eKey" dir="ltr">' + keyOpts.join('') + '</select></label>' +
+    '<div class="field col"><span>ז׳אנרים</span><div id="eGenres"></div></div>' +
+    '<div class="field col"><span>כותבים</span><div id="eWriters"></div></div>' +
+    '<textarea id="eLyrics" placeholder="מילים" dir="auto">' + esc(d ? d.lyrics : '') + '</textarea>' +
+    '<textarea id="eNotes" placeholder="הערות" dir="auto">' + esc(d ? d.notes : '') + '</textarea>' +
+    '<button class="btn primary" id="eSave">' + (d ? 'שמור' : 'צור סקיצה') + '</button>' +
+    (d ? '<button class="btn plain" id="eArch">' + (d.isArchived ? 'הוצא מהארכיון' : 'העבר לארכיון') + '</button><button class="btn danger" id="eDel">מחק סקיצה</button>' : '<button class="btn plain" id="eCancel">ביטול</button>'),
     (host) => {
-      host.querySelector('#mSync').onclick = () => { closeSheet(); sync(); };
+      const genres = tagEditor(host.querySelector('#eGenres'), d ? (d.genres || []) : [], knownGenres(), 'הוסף ז׳אנר');
+      const wr = tagEditor(host.querySelector('#eWriters'), writers, knownWriters(), 'הוסף כותב');
+      if (host.querySelector('#eCancel')) host.querySelector('#eCancel').onclick = closeSheet;
+      host.querySelector('#eSave').onclick = () => {
+        const title = host.querySelector('#eTitle').value.trim();
+        if (!title) { host.querySelector('#eTitle').focus(); toast('כתוב שם לסקיצה'); return; }
+        const bpm = parseInt(host.querySelector('#eBpm').value, 10);
+        const fields = {
+          title, key: host.querySelector('#eKey').value, genres: genres.values(), writers: wr.values(),
+          lyrics: host.querySelector('#eLyrics').value, notes: host.querySelector('#eNotes').value,
+        };
+        if (d) {
+          Object.assign(d, fields);
+          if (bpm > 0) d.bpm = bpm; else delete d.bpm;
+          touch(d); closeSheet(); toast('נשמר');
+        } else {
+          const nd = { id: newID(), ...fields, versions: [], sends: [], potentialArtists: [], createdAt: nowISO(), isArchived: false };
+          if (bpm > 0) nd.bpm = bpm;
+          lib.drafts.push(nd);
+          touch(nd); closeSheet();
+          location.hash = 'd-' + nd.id;
+        }
+      };
+      const arch = host.querySelector('#eArch');
+      if (arch) arch.onclick = () => { d.isArchived = !d.isArchived; touch(d); closeSheet(); toast(d.isArchived ? 'הועברה לארכיון' : 'הוצאה מהארכיון'); };
+      const del = host.querySelector('#eDel');
+      if (del) del.onclick = async () => {
+        if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'לחץ שוב: הסקיצה וכל קבצי האודיו שלה יימחקו'; return; }
+        del.disabled = true;
+        for (const v of d.versions || []) if (v.syncPath) await deleteFile(v.syncPath);
+        lib.drafts = lib.drafts.filter((x) => x.id !== d.id);
+        lib.deleted = { ...(lib.deleted || {}), [d.id]: nowISO() };
+        closeSheet(); location.hash = ''; touch(null); toast('הסקיצה נמחקה');
+      };
+      if (!d) setTimeout(() => host.querySelector('#eTitle').focus(), 250);
+    });
+}
+async function deleteFile(syncPath) {
+  try { await rpc('files/delete_v2', { path: '/' + relPath(syncPath) }); } catch (e) {
+    if (e.status !== 409) console.log('delete', e, e.body); // 409: already gone
+  }
+}
+
+// ---- add version ----
+function openAddVersion(draftId) {
+  const d = lib.drafts.find((x) => x.id.toUpperCase() === draftId); if (!d) return;
+  openSheet(
+    '<h3>גרסה חדשה</h3><p class="note">' + esc(displayTitle(d)) + '</p>' +
+    '<label class="field"><span>שם הגרסה</span><input type="text" id="vLabel" autocomplete="off" value="' + esc(nextVersionLabel(d)) + '"></label>' +
+    '<button class="btn primary" id="vFiles">מהקבצים</button>' +
+    '<button class="btn plain" id="vInbox">מתיבת הדואר</button>' +
+    '<p class="note">״מתיבת הדואר״: קבצים ששמרת מוואטסאפ עם קיצור הדרך של Demo God.</p>' +
+    '<input type="file" id="vFile" accept="audio/*,.wav,.mp3,.aif,.aiff,.m4a,.flac" class="hidden">',
+    (host) => {
+      const label = () => host.querySelector('#vLabel').value.trim() || nextVersionLabel(d);
+      const fileIn = host.querySelector('#vFile');
+      host.querySelector('#vFiles').onclick = () => fileIn.click();
+      fileIn.onchange = () => {
+        const f = fileIn.files && fileIn.files[0]; if (!f) return;
+        const u = { id: newID(), label: label(), pct: 0, file: f, error: null };
+        uploads.set(d.id, [...(uploads.get(d.id) || []), u]);
+        closeSheet(); render(); runUpload(d.id, u);
+      };
+      host.querySelector('#vInbox').onclick = () => openInbox(d, label());
+    });
+}
+async function openInbox(d, label) {
+  openSheet('<h3>תיבת הדואר</h3><div style="display:flex;justify-content:center;padding:20px"><span class="spin"></span></div>', () => {});
+  let files = [];
+  try {
+    await ensureFolder('/Inbox');
+    let page = await rpc('files/list_folder', { path: '/Inbox', limit: 500 });
+    files = page.entries;
+    while (page.has_more) { page = await rpc('files/list_folder/continue', { cursor: page.cursor }); files = files.concat(page.entries); }
+  } catch (e) { closeSheet(); toast('לא הצלחתי לפתוח את תיבת הדואר.'); console.log(e, e.body); return; }
+  files = files.filter((m) => m['.tag'] === 'file' && AUDIO_EXT.test(m.name)).sort((a, b) => ms(b.server_modified) - ms(a.server_modified));
+  openSheet(
+    '<h3>תיבת הדואר</h3><p class="note">בחר קובץ שיהפוך ל״' + esc(label) + '״ של ' + esc(displayTitle(d)) + '.</p>' +
+    (files.length ? '<div class="box">' + files.map((m, i) => '<button class="srow" data-in="' + i + '"><div class="info"><div class="vl" dir="auto">' + esc(m.name) + '</div><div class="vs">' + fmtDate(m.server_modified) + ' · <bdi dir="ltr">' + fmtBytes(m.size) + '</bdi></div></div></button>').join('') + '</div>'
+      : '<div class="empty" style="padding:20px">תיבת הדואר ריקה. בוואטסאפ: לחיצה ארוכה על ההקלטה › שתף › Demo God.</div>') +
+    '<button class="btn plain" id="inClose">סגור</button>',
+    (host) => {
+      host.querySelector('#inClose').onclick = closeSheet;
+      host.querySelectorAll('[data-in]').forEach((b) => b.onclick = async () => {
+        const m = files[+b.dataset.in];
+        b.disabled = true; b.style.opacity = '.5';
+        try {
+          await ensureFolder(audioFolderFor(d));
+          const res = await rpc('files/move_v2', { from_path: m.path_lower, to_path: audioFolderFor(d) + '/' + safeName(label) + '.' + extOf(m.name), autorename: true });
+          addVersionToDraft(d, label, res.metadata.path_display);
+          closeSheet(); toast('הגרסה נוספה');
+        } catch (e) {
+          if (isSpaceError(e)) toast(SPACE_MSG, 4000); else toast('ההעברה לא הצליחה. נסה שוב.');
+          console.log(e, e.body); b.disabled = false; b.style.opacity = '';
+        }
+      });
+    });
+}
+
+// ---- edit version (name in the app only, or delete) ----
+function openVersionSheet(draftId, versionId) {
+  const d = lib.drafts.find((x) => x.id.toUpperCase() === draftId);
+  const v = d && (d.versions || []).find((x) => x.id === versionId);
+  if (!v) return;
+  const sentTo = (d.sends || []).filter((s) => s.versionID === v.id).map((s) => s.artist);
+  openSheet(
+    '<h3>עריכת גרסה</h3><p class="note">' + esc(displayTitle(d)) + ' · נוספה ' + fmtDate(v.dateAdded) + '</p>' +
+    '<label class="field"><span>שם הגרסה</span><input type="text" id="vlName" autocomplete="off" value="' + esc(v.label) + '"></label>' +
+    '<p class="note">משנה את השם רק באפליקציה. הקובץ ב-Dropbox נשאר עם השם שלו.</p>' +
+    '<textarea id="vlNotes" placeholder="הערות לגרסה" dir="auto">' + esc(v.notes || '') + '</textarea>' +
+    '<button class="btn primary" id="vlSave">שמור</button><button class="btn danger" id="vlDel">מחק גרסה</button>',
+    (host) => {
+      host.querySelector('#vlSave').onclick = () => {
+        const name = host.querySelector('#vlName').value.trim();
+        if (!name) { host.querySelector('#vlName').focus(); return; }
+        v.label = name; v.notes = host.querySelector('#vlNotes').value;
+        touch(d); closeSheet();
+      };
+      const del = host.querySelector('#vlDel');
+      del.onclick = async () => {
+        if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = sentTo.length ? 'נשלחה ל-' + sentTo.join(', ') + '. לחץ שוב כדי למחוק' : 'לחץ שוב: גם הקובץ יימחק מ-Dropbox'; return; }
+        del.disabled = true;
+        if (v.syncPath) await deleteFile(v.syncPath);
+        d.versions = d.versions.filter((x) => x.id !== v.id);
+        for (const s of d.sends || []) if (s.versionID === v.id) delete s.versionID;
+        touch(d); closeSheet(); toast('הגרסה נמחקה');
+      };
+    });
+}
+
+// ---- settings ----
+const WEEKDAYS = [[1, 'א׳'], [2, 'ב׳'], [3, 'ג׳'], [4, 'ד׳'], [5, 'ה׳'], [6, 'ו׳'], [7, 'ש׳']];
+let accountEmail = null;
+function openMenu() {
+  const weekend = lib ? (lib.weekendDays || [6, 7]) : [6, 7];
+  openSheet(
+    '<h3>הגדרות</h3>' +
+    '<div class="field col"><span>השם שלי</span><input type="text" id="sName" autocomplete="off" value="' + esc(lib ? lib.ownerName || '' : '') + '" placeholder="השם שלך ככותב"></div>' +
+    '<p class="note">נוסף אוטומטית ככותב ראשון בכל סקיצה חדשה. אותו שם גם במק.</p>' +
+    '<label class="field"><span>פולואפ אחרי (ימי עסקים)</span><input type="number" inputmode="numeric" id="sDays" dir="ltr" min="1" max="30" value="' + esc(lib ? lib.followUpBusinessDays || 2 : 2) + '"></label>' +
+    '<div class="field col"><span>ימי סוף שבוע</span><div class="statuses" id="sWeekend">' + WEEKDAYS.map(([n, l]) => '<button type="button" data-wd="' + n + '" class="' + (weekend.includes(n) ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div>' +
+    '<h4 class="subhead">Dropbox</h4>' +
+    '<div class="field col"><span>חשבון</span><span class="vs" id="sAcct" dir="ltr">' + esc(accountEmail || '…') + '</span></div>' +
+    '<div class="field col"><span>מקום</span><span class="vs" id="setSpace">' + (spaceLine() || '…') + '</span></div>' +
+    (outOfSpace ? '<div class="warn">' + SPACE_MSG + '</div>' : space && space.low ? '<div class="warn">נשאר מעט מקום ב-Dropbox (<bdi dir="ltr">' + fmtBytes(space.free) + '</bdi>)</div>' : '') +
+    '<p class="note">' + (lastSynced ? 'סונכרן לאחרונה ב-' + new Date(lastSynced).toLocaleString('he-IL', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric' }) : 'עוד לא סונכרן') + '</p>' +
+    '<button class="btn primary" id="mSync">סנכרן עכשיו</button>' +
+    '<h4 class="subhead">שיתוף מוואטסאפ</h4>' +
+    '<p class="note" style="text-align:right;line-height:1.7"><b>דרך 1:</b> בוואטסאפ, לחיצה ארוכה על ההקלטה › שתף › ״שמור בקבצים״. אחר כך כאן: ״+ גרסה״ › ״מהקבצים״.<br>' +
+    '<b>דרך 2 (מהירה):</b> קיצור דרך ששולח את הקובץ ישר לתיבת הדואר של Demo God. מתקינים פעם אחת: הכפתור מעתיק קוד אישי ופותח את קיצור הדרך. ב״הוסף קיצור דרך״ הדבק את הקוד. אחר כך: שתף › Demo God, ובאפליקציה ״+ גרסה״ › ״מתיבת הדואר״.</p>' +
+    '<button class="btn plain" id="mShortcut">התקן את קיצור הדרך</button>' +
+    '<p class="note">הקוד האישי נותן גישה רק לתיקייה של Demo God ב-Dropbox שלך. אל תשלח אותו לאחרים.</p>' +
+    '<button class="btn plain" id="mOut">התנתק מ-Dropbox</button>' +
+    '<p class="note" style="text-align:center;margin-top:18px">' + APP_VERSION + ' · by STUDIO MIRI · © 2026 Amir Aharon</p>',
+    (host) => {
+      const name = host.querySelector('#sName');
+      name.onchange = () => { if (!lib) return; const v = name.value.trim(); if (v) lib.ownerName = v; else delete lib.ownerName; touchSettings(); };
+      const days = host.querySelector('#sDays');
+      days.onchange = () => { if (!lib) return; const n = parseInt(days.value, 10); if (n >= 1 && n <= 30) { lib.followUpBusinessDays = n; touchSettings(); } };
+      host.querySelectorAll('[data-wd]').forEach((b) => b.onclick = () => {
+        if (!lib) return;
+        const n = +b.dataset.wd; const set = new Set(lib.weekendDays || [6, 7]);
+        if (set.has(n)) set.delete(n); else set.add(n);
+        if (set.size >= 7) return;
+        lib.weekendDays = [...set].sort(); b.classList.toggle('on', set.has(n)); touchSettings();
+      });
+      host.querySelector('#mSync').onclick = () => { closeSheet(); sync(); refreshSpace(); };
+      host.querySelector('#mShortcut').onclick = async () => {
+        if (!CONFIG.shortcutURL) { toast('קיצור הדרך עוד לא מוכן. בקרוב.'); return; }
+        try { await navigator.clipboard.writeText(auth.refresh || ''); toast('הקוד הועתק. הדבק אותו בהתקנת קיצור הדרך.', 3500); } catch { toast('לא הצלחתי להעתיק את הקוד.'); return; }
+        setTimeout(() => { location.href = CONFIG.shortcutURL; }, 600);
+      };
       const out = host.querySelector('#mOut');
       out.onclick = () => {
         if (!out.dataset.armed) { out.dataset.armed = '1'; out.textContent = 'לחץ שוב כדי להתנתק'; return; }
-        signOut(); ls.del('dg_cache'); lib = null; rev = null; dirty = false; closeSheet(); render();
+        signOut(); ls.del('dg_cache'); lib = null; rev = null; dirty = false; settingsDirty = false; space = null; folderBytes = null; accountEmail = null; inboxChecked = false; closeSheet(); render();
       };
+      if (!accountEmail) rpc('users/get_current_account', null).then((a) => { accountEmail = a.email; if ($('sAcct')) $('sAcct').textContent = accountEmail; }).catch(() => {});
+      if (Date.now() - spaceCheckedAt > 60000) refreshSpace();
     });
 }
 
@@ -683,7 +1090,7 @@ function openMenu() {
 async function boot() {
   const params = new URLSearchParams(location.search);
   if (params.get('code')) {
-    try { await exchangeCode(params.get('code'), false); } catch (e) { console.log(e); toast('ההתחברות ל-Dropbox נכשלה. נסה שוב.'); }
+    try { await exchangeCode(params.get('code')); } catch (e) { console.log(e); toast('ההתחברות ל-Dropbox נכשלה. נסה שוב.'); }
     history.replaceState(null, '', REDIRECT + location.hash);
   } else if (params.get('error')) {
     history.replaceState(null, '', REDIRECT);

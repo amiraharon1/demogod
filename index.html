@@ -103,6 +103,20 @@ textarea{width:100%;min-height:80px;border-radius:12px;border:0;background:var(-
 .hist div{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--line)}
 .suggest{display:flex;flex-wrap:wrap;gap:6px;margin:-2px 0 10px}
 .suggest button{height:32px;padding:0 12px;border-radius:16px;border:0;background:#2B2960;font-size:14px}
+.field input[type=number]{background:transparent;border:0;color:var(--ink);font-size:16px;text-align:end;outline:none;flex:1;color-scheme:dark;min-width:0}
+.field.col{flex-direction:column;align-items:stretch;justify-content:center;gap:6px;padding:10px 14px}
+.field.col>span:first-child{font-size:13px;color:var(--dim)}
+.field.col input[type=text]{text-align:start}
+.field.col .statuses{grid-template-columns:repeat(7,minmax(0,1fr));margin:0}
+.tagedit{margin-top:0}
+.tagedit .tag button{border:0;background:transparent;color:var(--dim);font-size:15px;padding:0 0 0 2px}
+.taginput{width:100%;background:transparent;border:0;outline:none;font-size:16px;padding:6px 0}
+.sheet textarea{margin-bottom:8px}
+.subhead{margin:18px 4px 8px;font-size:14px;color:var(--gold)}
+.bar-track{height:4px;border-radius:2px;background:var(--field);margin-top:6px;overflow:hidden}
+.bar-fill{height:100%;background:var(--gold);transition:width .2s}
+.vrow .info[data-ver]{cursor:pointer}
+.syncline div+div{margin-top:4px}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:30;background:#F3F1FF;color:var(--bg);border-radius:14px;padding:12px 16px;font-size:15px;font-weight:500;box-shadow:0 8px 30px rgba(0,0,0,.4);text-align:center}
 .login{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center}
 .login img{width:112px;height:112px;border-radius:26px;box-shadow:0 14px 40px rgba(0,0,0,.45)}
@@ -129,6 +143,6 @@ textarea{width:100%;min-height:80px;border-radius:12px;border:0;background:var(-
 <audio id="audio" preload="none" playsinline></audio>
 <div id="sheetHost"></div>
 <div id="toast" class="toast hidden" role="status"></div>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

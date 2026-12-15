@@ -4,7 +4,7 @@
  * Unknown fields are kept as they are, so the Mac's data survives round trips. */
 'use strict';
 {
-const APP_VERSION = 'Demo God 1.2.1';
+const APP_VERSION = 'Demo God 1.2.2';
 const CONFIG = {
   appKey: 'bkn4oazyyjsfvdz',
   libraryPath: '/library.json',
@@ -249,6 +249,24 @@ function mergeLibraries(local, remote) {
   return out;
 }
 
+// A sync brings fresh objects from Dropbox. Open windows and running uploads still hold
+// the old ones, so the fresh data is copied into the objects we already have (same id):
+// whatever is holding a draft, version or send keeps writing into the library.
+function adoptInPlace(oldArr, newArr, nested) {
+  const old = new Map((oldArr || []).map((o) => [o.id, o]));
+  return (newArr || []).map((n) => {
+    const o = old.get(n.id);
+    if (!o || o === n) return n;
+    if (nested) for (const k of nested) if (Array.isArray(n[k])) n[k] = adoptInPlace(o[k], n[k]);
+    for (const k of Object.keys(o)) if (!(k in n)) delete o[k];
+    return Object.assign(o, n);
+  });
+}
+function keepIdentity(next) {
+  if (lib && next && lib !== next && Array.isArray(next.drafts)) next.drafts = adoptInPlace(lib.drafts, next.drafts, ['versions', 'sends']);
+  return next;
+}
+
 async function sync({ quiet = false } = {}) {
   if (syncing) { sync.again = true; return; }
   syncing = true; syncError = null; renderSyncLine();
@@ -264,7 +282,7 @@ async function sync({ quiet = false } = {}) {
           throw e;
         }
       }
-      const merged = dirty ? mergeLibraries(lib, remote.lib) : mergeLibraries(null, remote.lib);
+      const merged = keepIdentity(dirty ? mergeLibraries(lib, remote.lib) : mergeLibraries(null, remote.lib));
       if (!dirty) { lib = merged; rev = remote.rev; break; }
       try {
         rev = await uploadLibrary(merged, remote.rev);
@@ -908,7 +926,12 @@ async function runUpload(draftId, u) {
 function retryUploads() {
   for (const [draftId, list] of uploads) for (const u of list) if (u.error) runUpload(draftId, u);
 }
-function addVersionToDraft(d, label, pathDisplay) {
+// Finds the draft as it is in the library now. Every sync replaces lib's objects, so a
+// draft held from before an await (upload, move, send) may no longer be the one in lib.
+const currentDraft = (dOrId) => { const id = typeof dOrId === 'string' ? dOrId : dOrId && dOrId.id; return lib && lib.drafts.find((x) => x.id === id) || null; };
+function addVersionToDraft(dOrId, label, pathDisplay) {
+  const d = currentDraft(dOrId);
+  if (!d) return null;
   const v = { id: newID(), label, dateAdded: nowISO(), notes: '', syncPath: relPath(pathDisplay) };
   d.versions = [...(d.versions || []), v];
   touch(d);
@@ -1224,7 +1247,7 @@ function openSendToProdBy(draftId) {
   if (!d || !takenSendOf(d)) return;
   if (!pbAuth.refresh) {
     openSheet('<h3>שליחה ל-PROD BY</h3><p class="note">כדי לשלוח סקיצות שנלקחו ל-PROD BY צריך להתחבר פעם אחת. אחרי ההתחברות חוזרים לכאן ולוחצים שוב ״שלח ל-PROD BY״.</p>' +
-      '<a class="btn primary" id="pbConnect" style="text-decoration:none;display:block;text-align:center" href="#">חבר ל-PROD BY</a>', (host) => {
+      '<a class="btn primary" id="pbConnect" href="#">חבר ל-PROD BY</a>', (host) => {
       const a = host.querySelector('#pbConnect');
       prepareProdByLogin().then((link) => { a.href = link; });
       a.onclick = (e) => { if (a.getAttribute('href') === '#') { e.preventDefault(); toast('רגע, מכין את ההתחברות…'); } };
@@ -1286,8 +1309,9 @@ async function sendToProdBy(d) {
     if ((lib.ownerName || '').trim()) pkg.producer = lib.ownerName.trim();
     step('מסיים…', 0.99);
     await uploadAudio(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }), base + '/song.json', null, PB_APP);
-    d.sentToProdBy = nowISO();
-    touch(d); closeSheet(); toast('נשלחה ל-PROD BY');
+    const cur = currentDraft(d);
+    if (cur) { cur.sentToProdBy = nowISO(); touch(cur); }
+    closeSheet(); toast('נשלחה ל-PROD BY');
   } catch (e) {
     console.log('prodby', e, e && e.body);
     if (e instanceof AuthError && !pbAuth.refresh) { closeSheet(); toast('החיבור ל-PROD BY פג. התחבר שוב בהגדרות.', 4000); return; }
@@ -1386,11 +1410,37 @@ function openVersionSheet(draftId, versionId) {
         if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = sentTo.length ? 'נשלחה ל-' + sentTo.join(', ') + '. לחץ שוב כדי למחוק' : 'לחץ שוב: גם הקובץ יימחק מ-Dropbox'; return; }
         del.disabled = true;
         if (v.syncPath) await deleteFile(v.syncPath);
-        d.versions = d.versions.filter((x) => x.id !== v.id);
-        for (const s of d.sends || []) if (s.versionID === v.id) delete s.versionID;
-        touch(d); closeSheet(); toast('הגרסה נמחקה');
+        const cur = currentDraft(d);
+        if (cur) {
+          cur.versions = (cur.versions || []).filter((x) => x.id !== v.id);
+          for (const s of cur.sends || []) if (s.versionID === v.id) delete s.versionID;
+          touch(cur);
+        }
+        closeSheet(); toast('הגרסה נמחקה');
       };
     });
+}
+
+// The shortcut's iCloud page must open in Safari: opened from the home-screen app,
+// Shortcuts says it "failed to verify this shortcut".
+function openShortcutInSafari() {
+  const url = CONFIG.shortcutURL;
+  let left = false;
+  const onHide = () => { if (document.visibilityState === 'hidden') left = true; };
+  document.addEventListener('visibilitychange', onHide);
+  location.href = 'x-safari-' + url;
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', onHide);
+    if (left) return;
+    // Safari didn't open: let them do it by hand.
+    openSheet('<h3>התקנת קיצור הדרך</h3>' +
+      '<p class="note" style="text-align:right;line-height:1.7">1. לחץ ״העתק קישור״ והדבק אותו בשורת הכתובת של Safari.<br>2. ב-Shortcuts לחץ Add Shortcut.<br>3. כשמופיעה השאלה על הקוד, חזור לכאן, לחץ ״העתק קוד״ והדבק אותו שם.</p>' +
+      '<p class="note" dir="ltr" style="word-break:break-all;text-align:left">' + esc(url) + '</p>' +
+      '<button class="btn primary" id="scLink">העתק קישור</button><button class="btn plain" id="scCode">העתק קוד</button>', (host) => {
+      host.querySelector('#scLink').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('הקישור הועתק. הדבק ב-Safari.'); } catch { toast('לא הצלחתי להעתיק.'); } };
+      host.querySelector('#scCode').onclick = async () => { try { await navigator.clipboard.writeText(auth.refresh || ''); toast('הקוד הועתק'); } catch { toast('לא הצלחתי להעתיק.'); } };
+    });
+  }, 2500);
 }
 
 // ---- settings ----
@@ -1416,7 +1466,7 @@ function openMenu() {
         '<p class="note">״שלח ל-PROD BY״ בסקיצה שנלקחה מעלה אותה לתיקייה של PROD BY ב-Dropbox, ו-PROD BY קולט אותה במק או באייפון.</p>' +
         '<button class="btn plain" id="mPbOut">התנתק מ-PROD BY</button>'
       : '<p class="note">חיבור חד-פעמי כדי לשלוח סקיצות שנלקחו ל-PROD BY.</p>' +
-        '<a class="btn plain" id="mPbIn" style="text-decoration:none;display:block;text-align:center" href="#">חבר ל-PROD BY</a>') +
+        '<a class="btn plain" id="mPbIn" href="#">חבר ל-PROD BY</a>') +
     '<h4 class="subhead">שיתוף מוואטסאפ</h4>' +
     '<p class="note" style="text-align:right;line-height:1.7"><b>דרך 1:</b> בוואטסאפ, לחיצה ארוכה על ההקלטה › שתף › ״שמור בקבצים״. אחר כך כאן: ״+ גרסה״ › ״מהקבצים״.<br>' +
     '<b>דרך 2 (מהירה):</b> קיצור דרך ששולח את הקובץ ישר ל-Demo God. מתקינים פעם אחת: הכפתור מעתיק קוד אישי ופותח את קיצור הדרך, ובהתקנה מדביקים את הקוד. אחר כך: שתף › Demo God, ופותחים את Demo God: חלון של סקיצה חדשה כבר פתוח עם הקובץ.</p>' +
@@ -1439,7 +1489,7 @@ function openMenu() {
       host.querySelector('#mSync').onclick = () => { closeSheet(); sync(); refreshSpace(); };
       host.querySelector('#mShortcut').onclick = async () => {
         try { await navigator.clipboard.writeText(auth.refresh || ''); toast('הקוד הועתק. הדבק אותו בהתקנת קיצור הדרך.', 3500); } catch { toast('לא הצלחתי להעתיק את הקוד.'); return; }
-        if (CONFIG.shortcutURL) setTimeout(() => { location.href = CONFIG.shortcutURL; }, 900);
+        if (CONFIG.shortcutURL) setTimeout(() => openShortcutInSafari(), 900);
       };
       const pbIn = host.querySelector('#mPbIn');
       if (pbIn) {

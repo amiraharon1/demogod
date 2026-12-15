@@ -10,7 +10,7 @@ const CONFIG = {
   libraryPath: '/library.json',
   // iCloud link of the shared "Demo God" shortcut (share from WhatsApp straight to Dropbox).
   // Empty until Amir builds and shares it.
-  shortcutURL: 'https://www.icloud.com/shortcuts/1b4b6f306ac145bd9803de2152a4673a',
+  shortcutURL: 'https://www.icloud.com/shortcuts/968529b78b28474ab96e1519e3362458',
 };
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 

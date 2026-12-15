@@ -4,13 +4,13 @@
  * Unknown fields are kept as they are, so the Mac's data survives round trips. */
 'use strict';
 {
-const APP_VERSION = 'Demo God 1.2.0';
+const APP_VERSION = 'Demo God 1.2.1';
 const CONFIG = {
   appKey: 'bkn4oazyyjsfvdz',
   libraryPath: '/library.json',
   // iCloud link of the shared "Demo God" shortcut (share from WhatsApp straight to Dropbox).
   // Empty until Amir builds and shares it.
-  shortcutURL: '',
+  shortcutURL: 'https://www.icloud.com/shortcuts/1b4b6f306ac145bd9803de2152a4673a',
 };
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 
@@ -57,6 +57,8 @@ const ICON = {
   share: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/></svg>',
   back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
   search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9C97D6" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  note: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F2C14E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-3px;margin-inline-end:6px"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  link: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
   send: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>',
   plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2C14E" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   more: '<svg width="20" height="20" viewBox="0 0 24 24" fill="#F2C14E" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
@@ -510,6 +512,7 @@ function renderDemo(d) {
     const on = isPlaying(d.id, v.id);
     return '<div class="vrow"><button class="play' + (on ? ' on' : '') + '" style="color:' + (on ? '#14123A' : '#F3F1FF') + '" data-play="' + esc(d.id) + '" data-v="' + esc(v.id) + '" aria-label="נגן ' + esc(v.label) + '">' + (on ? ICON.pause : ICON.play) + '</button>' +
       '<div class="info" data-ver="' + esc(v.id) + '" role="button"><div class="vl">' + esc(v.label || 'גרסה') + '</div><div class="vs">' + esc(fmtDate(v.dateAdded) + (sentTo.length ? ' · נשלחה ל-' + sentTo.join(', ') : '')) + '</div></div>' +
+      (v.syncPath ? '<button class="share" data-link="' + esc(v.id) + '" data-d="' + esc(d.id) + '" aria-label="העתק קישור Dropbox ל' + esc(v.label) + '" style="color:#F2C14E">' + ICON.link + '</button>' : '') +
       '<button class="share" data-share="' + esc(v.id) + '" data-d="' + esc(d.id) + '" aria-label="שתף ' + esc(v.label) + '" style="color:#F2C14E">' + ICON.share + '</button></div>';
   }).join('');
   const sends = [...(d.sends || [])].sort((x, y) => ms(y.date) - ms(x.date)).map((s) => {
@@ -526,7 +529,9 @@ function renderDemo(d) {
   const extra = [];
   if ((d.writers || []).length) extra.push('<div class="sub">כותבים: ' + esc(d.writers.join(', ')) + '</div>');
   return '<div class="top" style="padding-bottom:0"><div class="bar"><button class="back" id="backBtn">' + ICON.back + 'סקיצות</button><button class="addbtn" id="editDemo">עריכה</button></div></div>' +
-    '<div class="head"><h1>' + esc(displayTitle(d)) + '</h1><div class="tags">' + tags.join('') + '</div>' + extra.join('') + '</div>' +
+    '<div class="head"><h1>' + esc(displayTitle(d)) + '</h1><div class="tags">' + tags.join('') + '</div>' + extra.join('') +
+    (a.kind === 'taken' ? '<div class="pbrow"><button class="addbtn" id="sendProdBy">שלח ל-PROD BY</button>' +
+      (d.sentToProdBy ? '<span class="vs">הועברה ' + fmtDate(d.sentToProdBy) + '</span>' : '') + '</div>' : '') + '</div>' +
     '<div class="sec"><h2>גרסאות</h2><button class="addbtn" id="addVersion">+ גרסה</button></div>' +
     '<div class="box">' + (versions || '<div class="empty" id="noVersions">אין גרסאות.</div>') + '<div id="uploads"></div></div>' +
     '<div class="sec"><h2>שליחות</h2><button class="addbtn" id="newSend">+ שליחה חדשה</button></div>' +
@@ -604,7 +609,9 @@ document.addEventListener('click', (e) => {
   if (t.dataset.filter) { filter = t.dataset.filter; render(); return; }
   if (t.dataset.open) { location.hash = 'd-' + t.dataset.open; return; }
   if (t.dataset.play) { playVersion(t.dataset.play, t.dataset.v); return; }
+  if (t.dataset.link) { copyVersionLink(t.dataset.d, t.dataset.link); return; }
   if (t.dataset.share) { shareVersion(t.dataset.d, t.dataset.share); return; }
+  if (t.id === 'sendProdBy') { openSendToProdBy(route()); return; }
   if (t.dataset.send) { openSendSheet(route(), t.dataset.send); return; }
   if (t.id === 'backBtn') { if (history.length > 1 && render.cameFromList) history.back(); else location.hash = ''; return; }
   if (t.id === 'newSend') { openNewSend(route()); return; }
@@ -612,7 +619,9 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; render(); } });
 window.addEventListener('hashchange', () => { render.cameFromList = !!route(); render(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && auth.refresh) sync({ quiet: true }); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && auth.refresh) sync({ quiet: true }).then(() => checkShared());
+});
 window.addEventListener('online', () => { if (auth.refresh) sync({ quiet: true }); });
 setInterval(() => { if (document.visibilityState === 'visible' && auth.refresh && !syncing) sync({ quiet: true }); }, 30000);
 
@@ -819,14 +828,14 @@ async function refreshSpace() {
 }
 
 // Upload with progress (fetch can't report it). Big files go in pieces.
-function xhrPost(url, headers, body, onProgress) {
+function xhrPost(url, headers, body, onProgress, on401 = signOut) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('POST', url);
     for (const [k, v] of Object.entries(headers)) x.setRequestHeader(k, v);
     if (onProgress) x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded); };
     x.onload = () => {
-      if (x.status === 401) { signOut(); reject(new AuthError('401')); return; }
+      if (x.status === 401) { on401(); reject(new AuthError('401')); return; }
       if (x.status >= 200 && x.status < 300) { resolve(x.responseText); return; }
       const e = new Error('dropbox ' + x.status); e.status = x.status; e.body = x.responseText; reject(e);
     };
@@ -835,28 +844,32 @@ function xhrPost(url, headers, body, onProgress) {
   });
 }
 const CHUNK = 8 * 1024 * 1024;
-async function uploadAudio(file, path, onPct) {
+async function uploadAudio(file, path, onPct, app = null) {
+  // app: another Dropbox app (PROD BY) — { token, on401 }. Default: Demo God's own.
+  const getToken = app ? app.token : token;
+  const on401 = app ? app.on401 : signOut;
   const tell = (done) => onPct && onPct(Math.min(100, Math.round(done / Math.max(1, file.size) * 100)));
   const commit = { path, mode: 'add', autorename: true, mute: true };
-  const h = async (arg) => ({ Authorization: 'Bearer ' + await token(), 'Dropbox-API-Arg': headerArg(arg), 'Content-Type': 'application/octet-stream' });
+  const h = async (arg) => ({ Authorization: 'Bearer ' + await getToken(), 'Dropbox-API-Arg': headerArg(arg), 'Content-Type': 'application/octet-stream' });
   if (file.size <= 140 * 1024 * 1024) {
-    return JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload', await h(commit), file, tell));
+    return JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload', await h(commit), file, tell, on401));
   }
-  const start = JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload_session/start', await h({ close: false }), file.slice(0, CHUNK), tell));
+  const start = JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload_session/start', await h({ close: false }), file.slice(0, CHUNK), tell, on401));
   let offset = CHUNK;
   while (file.size - offset > CHUNK) {
     const at = offset;
-    await xhrPost('https://content.dropboxapi.com/2/files/upload_session/append_v2', await h({ cursor: { session_id: start.session_id, offset: at }, close: false }), file.slice(at, at + CHUNK), (n) => tell(at + n));
+    await xhrPost('https://content.dropboxapi.com/2/files/upload_session/append_v2', await h({ cursor: { session_id: start.session_id, offset: at }, close: false }), file.slice(at, at + CHUNK), (n) => tell(at + n), on401);
     offset += CHUNK;
   }
   const at = offset;
-  return JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload_session/finish', await h({ cursor: { session_id: start.session_id, offset: at }, commit }), file.slice(at), (n) => tell(at + n)));
+  return JSON.parse(await xhrPost('https://content.dropboxapi.com/2/files/upload_session/finish', await h({ cursor: { session_id: start.session_id, offset: at }, commit }), file.slice(at), (n) => tell(at + n), on401));
 }
 const safeName = (t) => String(t || '').replace(/[\/\\:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim().replace(/^\.+/, '') || 'ללא שם';
 const extOf = (name) => { const m = String(name).match(/\.([A-Za-z0-9]{1,5})$/); return m ? m[1].toLowerCase() : 'wav'; };
 const audioFolderFor = (d) => '/Audio/' + safeName(displayTitle(d));
 const relPath = (p) => String(p || '').replace(/^\/+/, '');
-const AUDIO_EXT = /\.(wav|mp3|aif|aiff|m4a|flac|ogg|aac|caf)$/i;
+// opus: WhatsApp voice notes. mp4/3gp/amr/webm: other recorders.
+const AUDIO_EXT = /\.(wav|mp3|aif|aiff|m4a|flac|ogg|opus|aac|caf|mp4|3gp|amr|webm)$/i;
 
 // Uploads in progress / waiting for space: draftId -> [{ id, label, pct, file, error }]
 const uploads = new Map();
@@ -944,15 +957,29 @@ const KEY_NOTES = ['C', 'C♯/D♭', 'D', 'D♯/E♭', 'E', 'F', 'F♯/G♭', 'G
 const ALL_KEYS = KEY_NOTES.flatMap((n) => [n + ' major', n + ' minor']);
 
 // ---- new / edit demo ----
-function openDemoEditor(draftId) {
+// opts.shared: a file the person shared into Demo God (Dropbox metadata from /Inbox).
+function sharedTitle(name) {
+  let t = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '');
+  // WhatsApp and recorder names say nothing about the song.
+  if (/^(whatsapp|ptt|aud|audio|voice|recording|הקלטה|new recording)\b/i.test(t) || /^[\d\s._:-]+$/.test(t)) return '';
+  t = t.replace(/\b\d{4}-\d{2}-\d{2}\b.*$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t;
+}
+function openDemoEditor(draftId, opts = {}) {
   const d = draftId ? lib.drafts.find((x) => x.id.toUpperCase() === draftId) : null;
+  const shared = !d ? opts.shared || null : null;
   const owner = (lib.ownerName || '').trim();
   const writers = d ? (d.writers || []) : (owner ? [owner] : []);
   const keyOpts = ['<option value="">—</option>'].concat(ALL_KEYS.map((k) => '<option value="' + esc(k) + '"' + (d && d.key === k ? ' selected' : '') + '>' + esc(k) + '</option>'));
   if (d && d.key && !ALL_KEYS.includes(d.key)) keyOpts.push('<option selected value="' + esc(d.key) + '">' + esc(d.key) + '</option>');
+  const fileRow = d ? '' : shared
+    ? '<div class="filebox"><div class="fname" dir="auto">' + ICON.note + esc(shared.name) + '</div><div class="vs">קובץ ששיתפת · <bdi dir="ltr">' + fmtBytes(shared.size) + '</bdi> · ייכנס כ-v1</div>' +
+      '<div class="filebtns"><button type="button" class="linkbtn" id="eToExisting">או: הוסף כגרסה לסקיצה קיימת</button><button type="button" class="linkbtn danger" id="eDelFile">מחק את הקובץ</button></div></div>'
+    : '<div class="filebox" id="eFileBox"><button type="button" class="linkbtn" id="ePickFile">+ הוסף קובץ</button><div class="vs">אפשר גם אחר כך, עם ״+ גרסה״.</div></div>' +
+      '<input type="file" id="eFile" accept="audio/*,.wav,.mp3,.aif,.aiff,.m4a,.flac,.opus" class="hidden">';
   openSheet(
-    '<h3>' + (d ? 'עריכת סקיצה' : 'סקיצה חדשה') + '</h3>' +
-    '<label class="field"><span>שם</span><input type="text" id="eTitle" autocomplete="off" value="' + esc(d ? d.title : '') + '" placeholder="שם הסקיצה"></label>' +
+    '<h3>' + (d ? 'עריכת סקיצה' : 'סקיצה חדשה') + '</h3>' + fileRow +
+    '<label class="field"><span>שם</span><input type="text" id="eTitle" autocomplete="off" value="' + esc(d ? d.title : shared ? sharedTitle(shared.name) : '') + '" placeholder="שם הסקיצה"></label>' +
     '<label class="field"><span>BPM</span><input type="number" inputmode="numeric" id="eBpm" dir="ltr" min="40" max="250" value="' + esc(d && d.bpm ? d.bpm : '') + '"></label>' +
     '<label class="field"><span>סולם</span><select id="eKey" dir="ltr">' + keyOpts.join('') + '</select></label>' +
     '<div class="field col"><span>ז׳אנרים</span><div id="eGenres"></div></div>' +
@@ -965,7 +992,33 @@ function openDemoEditor(draftId) {
       const genres = tagEditor(host.querySelector('#eGenres'), d ? (d.genres || []) : [], knownGenres(), 'הוסף ז׳אנר');
       const wr = tagEditor(host.querySelector('#eWriters'), writers, knownWriters(), 'הוסף כותב');
       if (host.querySelector('#eCancel')) host.querySelector('#eCancel').onclick = closeSheet;
-      host.querySelector('#eSave').onclick = () => {
+      // A file picked here becomes v1 once the demo exists.
+      let picked = null;
+      const pickBtn = host.querySelector('#ePickFile');
+      const fileIn = host.querySelector('#eFile');
+      if (pickBtn) {
+        pickBtn.onclick = () => fileIn.click();
+        fileIn.onchange = () => {
+          picked = (fileIn.files && fileIn.files[0]) || null;
+          if (!picked) return;
+          host.querySelector('#eFileBox').innerHTML = '<div class="fname" dir="auto">' + ICON.note + esc(picked.name) + '</div><div class="vs"><bdi dir="ltr">' + fmtBytes(picked.size) + '</bdi> · ייכנס כ-v1</div>' +
+            '<div class="filebtns"><button type="button" class="linkbtn danger" id="eUnpick">הסר</button></div>';
+          const t = host.querySelector('#eTitle');
+          if (!t.value.trim()) t.value = sharedTitle(picked.name);
+          host.querySelector('#eUnpick').onclick = () => { picked = null; fileIn.value = ''; host.querySelector('#eFileBox').innerHTML = '<button type="button" class="linkbtn" id="ePickFile2">+ הוסף קובץ</button>'; host.querySelector('#ePickFile2').onclick = () => fileIn.click(); };
+        };
+      }
+      if (shared) {
+        host.querySelector('#eToExisting').onclick = () => openSharedToExisting(shared);
+        const delF = host.querySelector('#eDelFile');
+        delF.onclick = async () => {
+          if (!delF.dataset.armed) { delF.dataset.armed = '1'; delF.textContent = 'לחץ שוב כדי למחוק את הקובץ'; return; }
+          delF.disabled = true;
+          try { await rpc('files/delete_v2', { path: shared.path_lower }); } catch (e) { if (e.status !== 409) { toast('המחיקה לא הצליחה.'); delF.disabled = false; return; } }
+          closeSheet(); toast('הקובץ נמחק'); setTimeout(checkShared, 400);
+        };
+      }
+      host.querySelector('#eSave').onclick = async () => {
         const title = host.querySelector('#eTitle').value.trim();
         if (!title) { host.querySelector('#eTitle').focus(); toast('כתוב שם לסקיצה'); return; }
         const bpm = parseInt(host.querySelector('#eBpm').value, 10);
@@ -977,12 +1030,19 @@ function openDemoEditor(draftId) {
           Object.assign(d, fields);
           if (bpm > 0) d.bpm = bpm; else delete d.bpm;
           touch(d); closeSheet(); toast('נשמר');
-        } else {
-          const nd = { id: newID(), ...fields, versions: [], sends: [], potentialArtists: [], createdAt: nowISO(), isArchived: false };
-          if (bpm > 0) nd.bpm = bpm;
-          lib.drafts.push(nd);
-          touch(nd); closeSheet();
-          location.hash = 'd-' + nd.id;
+          return;
+        }
+        const nd = { id: newID(), ...fields, versions: [], sends: [], potentialArtists: [], createdAt: nowISO(), isArchived: false };
+        if (bpm > 0) nd.bpm = bpm;
+        lib.drafts.push(nd);
+        touch(nd); closeSheet();
+        location.hash = 'd-' + nd.id;
+        if (shared) {
+          if (await moveSharedInto(nd, shared, 'v1')) setTimeout(checkShared, 600);
+        } else if (picked) {
+          const u = { id: newID(), label: 'v1', pct: 0, file: picked, error: null };
+          uploads.set(nd.id, [u]);
+          render(); runUpload(nd.id, u);
         }
       };
       const arch = host.querySelector('#eArch');
@@ -996,9 +1056,250 @@ function openDemoEditor(draftId) {
         lib.deleted = { ...(lib.deleted || {}), [d.id]: nowISO() };
         closeSheet(); location.hash = ''; touch(null); toast('הסקיצה נמחקה');
       };
-      if (!d) setTimeout(() => host.querySelector('#eTitle').focus(), 250);
+      if (!d && !shared) setTimeout(() => host.querySelector('#eTitle').focus(), 250);
     });
 }
+
+// ---- files shared into Demo God (the shortcut puts them in /Inbox) ----
+const skippedShared = new Set(); // shown once per visit; closing the window leaves the file for next time
+let checkingShared = false;
+async function checkShared() {
+  if (checkingShared || !lib || !auth.refresh || $('sheetHost').innerHTML) return;
+  checkingShared = true;
+  try {
+    let page = await rpc('files/list_folder', { path: '/Inbox', limit: 200 });
+    let entries = page.entries;
+    while (page.has_more) { page = await rpc('files/list_folder/continue', { cursor: page.cursor }); entries = entries.concat(page.entries); }
+    const next = entries.filter((m) => m['.tag'] === 'file' && AUDIO_EXT.test(m.name) && !skippedShared.has(m.path_lower))
+      .sort((a, b) => ms(a.server_modified) - ms(b.server_modified))[0];
+    if (next && !$('sheetHost').innerHTML) {
+      skippedShared.add(next.path_lower);
+      openDemoEditor(null, { shared: next });
+    }
+  } catch (e) { if (e.status !== 409) console.log('shared', e, e.body); }
+  checkingShared = false;
+}
+async function moveSharedInto(d, m, label) {
+  try {
+    await ensureFolder(audioFolderFor(d));
+    const res = await rpc('files/move_v2', { from_path: m.path_lower, to_path: audioFolderFor(d) + '/' + safeName(label) + '.' + extOf(m.name), autorename: true });
+    addVersionToDraft(d, label, res.metadata.path_display);
+    toast('הגרסה נשמרה');
+    return true;
+  } catch (e) {
+    if (e instanceof AuthError) { render(); return false; }
+    toast(isSpaceError(e) ? SPACE_MSG : 'העברת הקובץ לא הצליחה. נסה שוב מ״+ גרסה״.', 4000);
+    console.log(e, e.body);
+    return false;
+  }
+}
+function openSharedToExisting(m) {
+  const list = lib.drafts.filter((d) => !d.isArchived).sort((a, b) => changedAt(b) - changedAt(a));
+  const draw = (q) => list.filter((d) => !q || displayTitle(d).toLowerCase().includes(q.toLowerCase())).slice(0, 40)
+    .map((d) => '<button class="srow" data-to="' + esc(d.id) + '"><div class="info"><div class="vl" dir="auto">' + esc(displayTitle(d)) + '</div><div class="vs">' + (d.versions || []).length + ' גרסאות · תיכנס כ-' + esc(nextVersionLabel(d)) + '</div></div></button>').join('');
+  openSheet(
+    '<h3>הוסף כגרסה</h3><p class="note" dir="auto">' + esc(m.name) + '</p>' +
+    '<label class="field"><span>חיפוש</span><input type="text" id="toQ" autocomplete="off" placeholder="שם הסקיצה"></label>' +
+    '<div class="box" id="toList">' + (draw('') || '<div class="empty">אין סקיצות.</div>') + '</div>' +
+    '<button class="btn plain" id="toBack">חזרה לסקיצה חדשה</button>',
+    (host) => {
+      const bind = () => host.querySelectorAll('[data-to]').forEach((b) => b.onclick = async () => {
+        const d = lib.drafts.find((x) => x.id === b.dataset.to); if (!d) return;
+        b.disabled = true; b.style.opacity = '.5';
+        closeSheet(); location.hash = 'd-' + d.id;
+        if (await moveSharedInto(d, m, nextVersionLabel(d))) setTimeout(checkShared, 600);
+      });
+      host.querySelector('#toQ').oninput = (e) => { host.querySelector('#toList').innerHTML = draw(e.target.value.trim()) || '<div class="empty">לא נמצאו סקיצות.</div>'; bind(); };
+      host.querySelector('#toBack').onclick = () => openDemoEditor(null, { shared: m });
+      bind();
+    });
+}
+
+// ---- Dropbox link to a version (send a link instead of the file) ----
+const shareLinkCache = new Map();
+async function dropboxLink(path) {
+  if (shareLinkCache.has(path)) return shareLinkCache.get(path);
+  let url = null;
+  try {
+    url = (await rpc('sharing/create_shared_link_with_settings', { path })).url;
+  } catch (e) {
+    if (!(e.status === 409 && String(e.body).includes('shared_link_already_exists'))) throw e;
+    try { url = JSON.parse(e.body).error.shared_link_already_exists.metadata.url; } catch {}
+    if (!url) {
+      const r = await rpc('sharing/list_shared_links', { path, direct_only: true });
+      url = r.links && r.links[0] && r.links[0].url;
+    }
+  }
+  if (!url) throw new Error('no link');
+  shareLinkCache.set(path, url);
+  return url;
+}
+async function copyVersionLink(draftId, versionId) {
+  const d = lib.drafts.find((x) => x.id.toUpperCase() === String(draftId).toUpperCase());
+  const v = d && (d.versions || []).find((x) => x.id === versionId);
+  if (!v || !v.syncPath) return;
+  const path = '/' + relPath(v.syncPath);
+  const done = () => toast('הקישור הועתק. אפשר להדביק בוואטסאפ.');
+  const failed = (e) => {
+    if (e instanceof AuthError) { render(); return; }
+    toast(e && e.status === 409 && String(e.body).includes('not_found') ? 'הגרסה עוד לא הגיעה ל-Dropbox. נסה שוב בעוד רגע.' : 'לא הצלחתי ליצור קישור.');
+    console.log('link', e, e && e.body);
+  };
+  if (shareLinkCache.has(path)) {
+    try { await navigator.clipboard.writeText(shareLinkCache.get(path)); done(); } catch { showLinkSheet(v, shareLinkCache.get(path)); }
+    return;
+  }
+  const pending = dropboxLink(path);
+  // iOS only lets the page copy during the tap: hand the clipboard a promise.
+  if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': pending.then((u) => new Blob([u], { type: 'text/plain' })) })]);
+      done(); return;
+    } catch (e) {
+      let url = null;
+      try { url = await pending; } catch (err) { failed(err); return; }
+      showLinkSheet(v, url); return;
+    }
+  }
+  try { const url = await pending; try { await navigator.clipboard.writeText(url); done(); } catch { showLinkSheet(v, url); } } catch (e) { failed(e); }
+}
+function showLinkSheet(v, url) {
+  openSheet('<h3>קישור ל-' + esc(v.label) + '</h3><p class="note" dir="ltr" style="word-break:break-all;text-align:left">' + esc(url) + '</p><button class="btn primary" id="lkCopy">העתק קישור</button>', (host) => {
+    host.querySelector('#lkCopy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast('הקישור הועתק'); closeSheet(); } catch { toast('לא הצלחתי להעתיק.'); } };
+  });
+}
+
+// ---- PROD BY: a second, one-time connection, to send sold demos there ----
+const PB_KEY = 'myf5a8dyvwchhz7';
+class PbAuthError extends Error {}
+let pbAuth = (() => { try { return JSON.parse(ls.get('dg_prodby') || 'null') || {}; } catch { return {}; } })();
+let pbLoginLink = null;
+async function prepareProdByLogin() {
+  if (pbLoginLink) return pbLoginLink;
+  let verifier = ls.get('dg_pb_verifier');
+  if (!verifier) { const a = new Uint8Array(48); crypto.getRandomValues(a); verifier = b64url(a); ls.set('dg_pb_verifier', verifier); }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const p = new URLSearchParams({ client_id: PB_KEY, response_type: 'code', code_challenge: b64url(new Uint8Array(digest)), code_challenge_method: 'S256', token_access_type: 'offline', redirect_uri: REDIRECT, state: 'prodby' });
+  pbLoginLink = 'https://www.dropbox.com/oauth2/authorize?' + p.toString();
+  return pbLoginLink;
+}
+function pbSave(j) {
+  pbAuth.access = j.access_token; pbAuth.exp = Date.now() + ((j.expires_in || 14400) - 120) * 1000;
+  if (j.refresh_token) pbAuth.refresh = j.refresh_token;
+  ls.set('dg_prodby', JSON.stringify(pbAuth));
+}
+async function exchangeProdByCode(code) {
+  const body = new URLSearchParams({ code: code.trim(), grant_type: 'authorization_code', client_id: PB_KEY, code_verifier: ls.get('dg_pb_verifier') || '', redirect_uri: REDIRECT });
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body });
+  if (!r.ok) throw new Error('prodby login ' + r.status + ' ' + (await r.text().catch(() => '')));
+  pbSave(await r.json());
+  ls.del('dg_pb_verifier'); pbLoginLink = null;
+  try { const a = await pbRpc('users/get_current_account', null); pbAuth.email = a.email; ls.set('dg_prodby', JSON.stringify(pbAuth)); } catch {}
+}
+async function pbToken() {
+  if (pbAuth.access && Date.now() < pbAuth.exp) return pbAuth.access;
+  if (!pbAuth.refresh) throw new PbAuthError('not connected');
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', { method: 'POST', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: pbAuth.refresh, client_id: PB_KEY }) });
+  if (r.status === 400 || r.status === 401) { pbSignOut(); throw new PbAuthError('expired'); }
+  if (!r.ok) throw new Error('prodby token ' + r.status);
+  pbSave(await r.json());
+  return pbAuth.access;
+}
+function pbSignOut() { pbAuth = {}; ls.del('dg_prodby'); }
+async function pbRpc(endpoint, args) {
+  const r = await fetch('https://api.dropboxapi.com/2/' + endpoint, { method: 'POST', headers: { Authorization: 'Bearer ' + await pbToken(), 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+  if (r.status === 401) { pbSignOut(); throw new PbAuthError('401'); }
+  if (!r.ok) throw await dbxError(r);
+  return r.json();
+}
+const PB_APP = { token: pbToken, on401: () => pbSignOut() };
+
+function takenSendOf(d) {
+  return (d.sends || []).filter((s) => sendStatus(s) === 'taken').sort((a, b) => ms(b.date) - ms(a.date))[0] || null;
+}
+const isoNoMs = (v) => new Date(v).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+function openSendToProdBy(draftId) {
+  const d = lib.drafts.find((x) => x.id.toUpperCase() === draftId);
+  if (!d || !takenSendOf(d)) return;
+  if (!pbAuth.refresh) {
+    openSheet('<h3>שליחה ל-PROD BY</h3><p class="note">כדי לשלוח סקיצות שנלקחו ל-PROD BY צריך להתחבר פעם אחת. אחרי ההתחברות חוזרים לכאן ולוחצים שוב ״שלח ל-PROD BY״.</p>' +
+      '<a class="btn primary" id="pbConnect" style="text-decoration:none;display:block;text-align:center" href="#">חבר ל-PROD BY</a>', (host) => {
+      const a = host.querySelector('#pbConnect');
+      prepareProdByLogin().then((link) => { a.href = link; });
+      a.onclick = (e) => { if (a.getAttribute('href') === '#') { e.preventDefault(); toast('רגע, מכין את ההתחברות…'); } };
+    });
+    return;
+  }
+  if (d.sentToProdBy) {
+    openSheet('<h3>כבר נשלחה ל-PROD BY</h3><p class="note">הסקיצה נשלחה ב-' + fmtDate(d.sentToProdBy) + '. PROD BY מזהה שליחה כפולה, אבל אפשר לשלוח שוב.</p>' +
+      '<button class="btn primary" id="pbAgain">שלח שוב</button><button class="btn plain" id="pbNo">ביטול</button>', (host) => {
+      host.querySelector('#pbAgain').onclick = () => sendToProdBy(d);
+      host.querySelector('#pbNo').onclick = closeSheet;
+    });
+    return;
+  }
+  sendToProdBy(d);
+}
+
+async function sendToProdBy(d) {
+  const taken = takenSendOf(d);
+  openSheet('<h3>שולח ל-PROD BY</h3><p class="note" dir="auto">' + esc(displayTitle(d)) + '</p>' +
+    '<div class="bar-track" style="height:6px"><div class="bar-fill" id="pbBar" style="width:0%"></div></div><p class="note" id="pbStep" style="margin-top:10px">מכין…</p>', () => {});
+  const step = (text, frac) => { if ($('pbStep')) $('pbStep').textContent = text; if ($('pbBar') && frac !== undefined) $('pbBar').style.width = Math.round(frac * 100) + '%'; };
+  const handoffId = newID();
+  const base = '/Handoff/Inbox/' + handoffId;
+  const versions = [...(d.versions || [])].sort((a, b) => ms(a.dateAdded) - ms(b.dateAdded));
+  const latest = versions[versions.length - 1];
+  const used = new Set();
+  const uniqueName = (name) => {
+    const m = name.match(/^(.*?)(\.[^.]+)?$/); let cand = name; let n = 2;
+    while (used.has(cand.toLowerCase())) { cand = m[1] + ' ' + n + (m[2] || ''); n++; }
+    used.add(cand.toLowerCase()); return cand;
+  };
+  const withFile = versions.filter((v) => v.syncPath);
+  const outVersions = [];
+  try {
+    let i = 0;
+    for (const v of versions) {
+      let file = null;
+      if (v.syncPath) {
+        const name = uniqueName(relPath(v.syncPath).split('/').pop());
+        step('מוריד את ' + v.label + '…', i / Math.max(1, withFile.length));
+        const blob = await (await contentRequest('files/download', { path: '/' + relPath(v.syncPath) })).blob();
+        await uploadAudio(blob, base + '/audio/' + name, (pct) => step('מעלה את ' + v.label + '… ' + pct + '%', (i + pct / 100) / Math.max(1, withFile.length)), PB_APP);
+        file = 'audio/' + name;
+        i++;
+      }
+      outVersions.push({ label: v.label, dateAdded: isoNoMs(v.dateAdded), file, isLatest: v === latest, sentToArtist: v.id === taken.versionID });
+    }
+    const hist = sortedHistory(taken);
+    const takenStep = [...hist].reverse().find((h) => h.status === 'taken');
+    const pkg = {
+      format: 'demogod-handoff', formatVersion: 1, handoffId, createdAt: nowISO(),
+      source: { app: 'Demo God', appVersion: APP_VERSION.replace(/^Demo God /, ''), demoId: d.id, device: 'iPhone' },
+      title: displayTitle(d), artist: taken.artist, takenDate: takenStep ? toDateInput(takenStep.date) : null,
+      writers: d.writers || [], bpm: d.bpm || null, key: d.key || null, genres: d.genres || [],
+      lyrics: d.lyrics || null, notes: d.notes || null, versions: outVersions,
+      sendHistory: hist.map((h) => ({ date: toDateInput(h.date), status: h.status, note: h.note || '' })),
+    };
+    if ((lib.ownerName || '').trim()) pkg.producer = lib.ownerName.trim();
+    step('מסיים…', 0.99);
+    await uploadAudio(new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' }), base + '/song.json', null, PB_APP);
+    d.sentToProdBy = nowISO();
+    touch(d); closeSheet(); toast('נשלחה ל-PROD BY');
+  } catch (e) {
+    console.log('prodby', e, e && e.body);
+    if (e instanceof AuthError && !pbAuth.refresh) { closeSheet(); toast('החיבור ל-PROD BY פג. התחבר שוב בהגדרות.', 4000); return; }
+    if (e instanceof AuthError) { closeSheet(); render(); return; }
+    if (e instanceof PbAuthError) { closeSheet(); toast('החיבור ל-PROD BY פג. התחבר שוב בהגדרות.', 4000); return; }
+    // Leave nothing half-sent behind (without song.json PROD BY ignores it anyway).
+    pbRpc('files/delete_v2', { path: base }).catch(() => {});
+    closeSheet();
+    toast(isSpaceError(e) ? SPACE_MSG : 'השליחה ל-PROD BY לא הצליחה. נסה שוב.', 4000);
+  }
+}
+
 async function deleteFile(syncPath) {
   try { await rpc('files/delete_v2', { path: '/' + relPath(syncPath) }); } catch (e) {
     if (e.status !== 409) console.log('delete', e, e.body); // 409: already gone
@@ -1012,8 +1313,8 @@ function openAddVersion(draftId) {
     '<h3>גרסה חדשה</h3><p class="note">' + esc(displayTitle(d)) + '</p>' +
     '<label class="field"><span>שם הגרסה</span><input type="text" id="vLabel" autocomplete="off" value="' + esc(nextVersionLabel(d)) + '"></label>' +
     '<button class="btn primary" id="vFiles">מהקבצים</button>' +
-    '<button class="btn plain" id="vInbox">מתיבת הדואר</button>' +
-    '<p class="note">״מתיבת הדואר״: קבצים ששמרת מוואטסאפ עם קיצור הדרך של Demo God.</p>' +
+    '<button class="btn plain" id="vInbox">מקבצים ששיתפת</button>' +
+    '<p class="note">״מקבצים ששיתפת״: קבצים ששלחת מוואטסאפ (או מכל אפליקציה) עם שתף › Demo God.</p>' +
     '<input type="file" id="vFile" accept="audio/*,.wav,.mp3,.aif,.aiff,.m4a,.flac" class="hidden">',
     (host) => {
       const label = () => host.querySelector('#vLabel').value.trim() || nextVersionLabel(d);
@@ -1029,19 +1330,19 @@ function openAddVersion(draftId) {
     });
 }
 async function openInbox(d, label) {
-  openSheet('<h3>תיבת הדואר</h3><div style="display:flex;justify-content:center;padding:20px"><span class="spin"></span></div>', () => {});
+  openSheet('<h3>קבצים ששיתפת</h3><div style="display:flex;justify-content:center;padding:20px"><span class="spin"></span></div>', () => {});
   let files = [];
   try {
     await ensureFolder('/Inbox');
     let page = await rpc('files/list_folder', { path: '/Inbox', limit: 500 });
     files = page.entries;
     while (page.has_more) { page = await rpc('files/list_folder/continue', { cursor: page.cursor }); files = files.concat(page.entries); }
-  } catch (e) { closeSheet(); toast('לא הצלחתי לפתוח את תיבת הדואר.'); console.log(e, e.body); return; }
+  } catch (e) { closeSheet(); toast('לא הצלחתי לפתוח את הקבצים ששיתפת.'); console.log(e, e.body); return; }
   files = files.filter((m) => m['.tag'] === 'file' && AUDIO_EXT.test(m.name)).sort((a, b) => ms(b.server_modified) - ms(a.server_modified));
   openSheet(
-    '<h3>תיבת הדואר</h3><p class="note">בחר קובץ שיהפוך ל״' + esc(label) + '״ של ' + esc(displayTitle(d)) + '.</p>' +
+    '<h3>קבצים ששיתפת</h3><p class="note">בחר קובץ שיהפוך ל״' + esc(label) + '״ של ' + esc(displayTitle(d)) + '.</p>' +
     (files.length ? '<div class="box">' + files.map((m, i) => '<button class="srow" data-in="' + i + '"><div class="info"><div class="vl" dir="auto">' + esc(m.name) + '</div><div class="vs">' + fmtDate(m.server_modified) + ' · <bdi dir="ltr">' + fmtBytes(m.size) + '</bdi></div></div></button>').join('') + '</div>'
-      : '<div class="empty" style="padding:20px">תיבת הדואר ריקה. בוואטסאפ: לחיצה ארוכה על ההקלטה › שתף › Demo God.</div>') +
+      : '<div class="empty" style="padding:20px">אין קבצים ששיתפת. בוואטסאפ: לחיצה ארוכה על ההקלטה › שתף › Demo God.</div>') +
     '<button class="btn plain" id="inClose">סגור</button>',
     (host) => {
       host.querySelector('#inClose').onclick = closeSheet;
@@ -1109,9 +1410,16 @@ function openMenu() {
     (outOfSpace ? '<div class="warn">' + SPACE_MSG + '</div>' : space && space.low ? '<div class="warn">נשאר מעט מקום ב-Dropbox (<bdi dir="ltr">' + fmtBytes(space.free) + '</bdi>)</div>' : '') +
     '<p class="note">' + (lastSynced ? 'סונכרן לאחרונה ב-' + new Date(lastSynced).toLocaleString('he-IL', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'numeric' }) : 'עוד לא סונכרן') + '</p>' +
     '<button class="btn primary" id="mSync">סנכרן עכשיו</button>' +
+    '<h4 class="subhead">PROD BY</h4>' +
+    (pbAuth.refresh
+      ? '<div class="field col"><span>מחובר ל-PROD BY</span><span class="vs" dir="ltr">' + esc(pbAuth.email || '') + '</span></div>' +
+        '<p class="note">״שלח ל-PROD BY״ בסקיצה שנלקחה מעלה אותה לתיקייה של PROD BY ב-Dropbox, ו-PROD BY קולט אותה במק או באייפון.</p>' +
+        '<button class="btn plain" id="mPbOut">התנתק מ-PROD BY</button>'
+      : '<p class="note">חיבור חד-פעמי כדי לשלוח סקיצות שנלקחו ל-PROD BY.</p>' +
+        '<a class="btn plain" id="mPbIn" style="text-decoration:none;display:block;text-align:center" href="#">חבר ל-PROD BY</a>') +
     '<h4 class="subhead">שיתוף מוואטסאפ</h4>' +
     '<p class="note" style="text-align:right;line-height:1.7"><b>דרך 1:</b> בוואטסאפ, לחיצה ארוכה על ההקלטה › שתף › ״שמור בקבצים״. אחר כך כאן: ״+ גרסה״ › ״מהקבצים״.<br>' +
-    '<b>דרך 2 (מהירה):</b> קיצור דרך ששולח את הקובץ ישר לתיבת הדואר של Demo God. מתקינים פעם אחת: הכפתור מעתיק קוד אישי ופותח את קיצור הדרך. ב״הוסף קיצור דרך״ הדבק את הקוד. אחר כך: שתף › Demo God, ובאפליקציה ״+ גרסה״ › ״מתיבת הדואר״.</p>' +
+    '<b>דרך 2 (מהירה):</b> קיצור דרך ששולח את הקובץ ישר ל-Demo God. מתקינים פעם אחת: הכפתור מעתיק קוד אישי ופותח את קיצור הדרך, ובהתקנה מדביקים את הקוד. אחר כך: שתף › Demo God, ופותחים את Demo God: חלון של סקיצה חדשה כבר פתוח עם הקובץ.</p>' +
     '<button class="btn plain" id="mShortcut">התקן את קיצור הדרך</button>' +
     '<p class="note">הקוד האישי נותן גישה רק לתיקייה של Demo God ב-Dropbox שלך. אל תשלח אותו לאחרים.</p>' +
     '<button class="btn plain" id="mOut">התנתק מ-Dropbox</button>' +
@@ -1130,10 +1438,16 @@ function openMenu() {
       });
       host.querySelector('#mSync').onclick = () => { closeSheet(); sync(); refreshSpace(); };
       host.querySelector('#mShortcut').onclick = async () => {
-        if (!CONFIG.shortcutURL) { toast('קיצור הדרך עוד לא מוכן. בקרוב.'); return; }
         try { await navigator.clipboard.writeText(auth.refresh || ''); toast('הקוד הועתק. הדבק אותו בהתקנת קיצור הדרך.', 3500); } catch { toast('לא הצלחתי להעתיק את הקוד.'); return; }
-        setTimeout(() => { location.href = CONFIG.shortcutURL; }, 600);
+        if (CONFIG.shortcutURL) setTimeout(() => { location.href = CONFIG.shortcutURL; }, 900);
       };
+      const pbIn = host.querySelector('#mPbIn');
+      if (pbIn) {
+        prepareProdByLogin().then((link) => { pbIn.href = link; });
+        pbIn.onclick = (e) => { if (pbIn.getAttribute('href') === '#') { e.preventDefault(); toast('רגע, מכין את ההתחברות…'); } };
+      }
+      const pbOut = host.querySelector('#mPbOut');
+      if (pbOut) pbOut.onclick = () => { pbSignOut(); closeSheet(); toast('התנתקת מ-PROD BY'); };
       const out = host.querySelector('#mOut');
       out.onclick = () => {
         if (!out.dataset.armed) { out.dataset.armed = '1'; out.textContent = 'לחץ שוב כדי להתנתק'; return; }
@@ -1147,7 +1461,10 @@ function openMenu() {
 // ---------- start ----------
 async function boot() {
   const params = new URLSearchParams(location.search);
-  if (params.get('code')) {
+  if (params.get('code') && params.get('state') === 'prodby') {
+    try { await exchangeProdByCode(params.get('code')); toast('מחובר ל-PROD BY'); } catch (e) { console.log(e); toast('ההתחברות ל-PROD BY נכשלה. נסה שוב.'); }
+    history.replaceState(null, '', REDIRECT + location.hash);
+  } else if (params.get('code')) {
     try { await exchangeCode(params.get('code')); } catch (e) { console.log(e); toast('ההתחברות ל-Dropbox נכשלה. נסה שוב.'); }
     history.replaceState(null, '', REDIRECT + location.hash);
   } else if (params.get('error')) {
@@ -1155,7 +1472,7 @@ async function boot() {
   }
   loadCache();
   render();
-  if (auth.refresh) sync({ quiet: !!lib });
+  if (auth.refresh) sync({ quiet: !!lib }).then(() => checkShared());
 }
 boot();
 }

@@ -4,13 +4,13 @@
  * Unknown fields are kept as they are, so the Mac's data survives round trips. */
 'use strict';
 {
-const APP_VERSION = 'Demo God 1.2.2';
+const APP_VERSION = 'Demo God 1.2.3';
 const CONFIG = {
   appKey: 'bkn4oazyyjsfvdz',
   libraryPath: '/library.json',
   // iCloud link of the shared "Demo God" shortcut (share from WhatsApp straight to Dropbox).
   // Empty until Amir builds and shares it.
-  shortcutURL: 'https://www.icloud.com/shortcuts/968529b78b28474ab96e1519e3362458',
+  shortcutURL: 'https://www.icloud.com/shortcuts/dda03f8991ac4f8ea878b8b3894a33de',
 };
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 
@@ -277,16 +277,23 @@ async function sync({ quiet = false } = {}) {
       if (!remote) {
         // No library yet (no Mac): start one, in the same format the Mac writes.
         const fresh = lib || emptyLibrary();
-        try { rev = await uploadLibrary(fresh, null); lib = fresh; dirty = false; settingsDirty = false; break; } catch (e) {
+        const gen = editGen;
+        try { rev = await uploadLibrary(fresh, null); lib = fresh; if (editGen === gen) { dirty = false; settingsDirty = false; } else sync.again = true; break; } catch (e) {
           if (e.status === 409 && attempt < 3) continue; // made meanwhile: download it
           throw e;
         }
       }
       const merged = keepIdentity(dirty ? mergeLibraries(lib, remote.lib) : mergeLibraries(null, remote.lib));
       if (!dirty) { lib = merged; rev = remote.rev; break; }
+      // Changes made while the upload runs (a version added, a field edited) aren't in
+      // this upload: then stay dirty and send again.
+      const gen = editGen;
       try {
         rev = await uploadLibrary(merged, remote.rev);
-        lib = merged; dirty = false; settingsDirty = false; break;
+        if (editGen !== gen && settingsDirty && lib !== merged) for (const k of SETTINGS_KEYS) { if (lib[k] === undefined) delete merged[k]; else merged[k] = lib[k]; }
+        lib = merged;
+        if (editGen === gen) { dirty = false; settingsDirty = false; } else sync.again = true;
+        break;
       } catch (e) {
         if (e.status === 409 && attempt < 3) continue; // changed meanwhile: merge again
         throw e;
@@ -315,7 +322,9 @@ async function sync({ quiet = false } = {}) {
   }
 }
 let saveTimer = null;
+let editGen = 0; // counts local changes, so a sync knows if something changed while it ran
 function touch(draft) {
+  editGen++;
   if (draft) draft.updatedAt = nowISO();
   dirty = true; saveCache(); render();
   clearTimeout(saveTimer); saveTimer = setTimeout(() => sync(), 700);
